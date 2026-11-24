@@ -1,0 +1,54 @@
+[[scenario]]
+id = "G1_dsv41_moe_down_decode_small"
+M = 16
+N = 5120
+K = 2304
+dtype = "mxfp4"
+accumulator = "fp32"
+output = "bf16"
+
+[[scenario]]
+id = "G2_dsv41_moe_down_decode_tp4"
+M = 128
+N = 5120
+K = 576
+dtype = "mxfp4"
+accumulator = "fp32"
+output = "bf16"
+
+[[scenario]]
+id = "G3_dsv41_moe_gate_up_prefill"
+M = 4096
+N = 4608
+K = 5120
+dtype = "mxfp4"
+accumulator = "fp32"
+output = "bf16"
+
+[[scenario]]
+id = "G4_dsv41_q_b_proj_wide_n"
+M = 2048
+N = 32768
+K = 1024
+dtype = "mxfp4"
+accumulator = "fp32"
+output = "bf16"
+
+[[scenario]]
+id = "G5_fp4_peak_stress"
+M = 8192
+N = 8192
+K = 16384
+dtype = "mxfp4"
+acc_dtype = "fp32"
+out_dtype = "bf16"
+
+# Decode q_a_proj: hidden size 5120 to query LoRA rank 1024.
+[[scenario]]
+id = "G6_dsv41_q_a_proj_splitk"
+M = 16
+N = 1024
+K = 5120
+dtype = "mxfp4"
+acc_dtype = "fp32"
+out_dtype = "bf16"

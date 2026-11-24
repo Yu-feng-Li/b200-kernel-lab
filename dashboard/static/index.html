@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>B200 Kernel Lab</title>
+    <link href="/static/style.css" rel="stylesheet" />
+    <script
+      src="https://cdn.jsdelivr.net/npm/echarts@5.6.0/dist/echarts.min.js"
+      defer
+    ></script>
+    <script src="/static/app.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div class="shell mast">
+        <strong>B200 Kernel Lab</strong><span>算子实测与剖析</span>
+      </div>
+    </header>
+    <main class="shell">
+      <div class="selection">
+        <div>
+          <h1 id="title">实验工作台</h1>
+          <p id="context">正在读取本地产物</p>
+        </div>
+        <label for="runs"
+          >实验批次
+          <select id="runs"></select
+        ></label>
+      </div>
+      <nav role="tablist" aria-label="实验视图">
+        <button role="tab" id="bench-tab" data-tab="bench">性能对比</button
+        ><button role="tab" id="iket-tab" data-tab="iket">
+          IKET · Perfetto</button
+        ><button role="tab" id="ncu-tab" data-tab="ncu">NCU · 硬件指标</button>
+      </nav>
+      <section id="panel" role="tabpanel" aria-live="polite"></section>
+      <footer id="files"></footer>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,59 @@
+[[scenario]]
+id = "A1_dsv41_baseline_prefill_mxfp4"
+B = 32
+H_q = 32
+H_kv = 8
+S_q = 1024
+S_kv = 1024
+D_qk = 128
+D_v = 128
+q_dtype = "mxfp4"
+kv_dtype = "mxfp4"
+v_scale_axis = "token"
+causal = true
+operation = "attention"
+
+[[scenario]]
+id = "A2_dsv41_main_prefill_d512_mxfp4"
+B = 2
+H_q = 64
+H_kv = 64
+S_q = 4096
+S_kv = 4096
+D_qk = 512
+D_v = 512
+q_dtype = "mxfp4"
+kv_dtype = "mxfp4"
+v_scale_axis = "token"
+causal = true
+operation = "attention"
+
+[[scenario]]
+id = "A3_dsv41_csa2_decode_topk512"
+B = 64
+H_q = 64
+H_kv = 1
+S_q = 1
+S_kv = 512
+D_qk = 512
+D_v = 512
+kv_layout = "shared_latent"
+q_dtype = "fp8"
+kv_dtype = "mxfp4"
+causal = false
+operation = "attention"
+
+[[scenario]]
+id = "A4_dsv41_indexer_decode_long_ctx"
+B = 4
+H_q = 32
+H_kv = 1
+S_q = 1
+S_kv = 16384
+D_qk = 128
+D_v = 128
+q_dtype = "fp8"
+kv_dtype = "mxfp4"
+causal = false
+operation = "index_scores"
+score_reduction = "weighted_relu"

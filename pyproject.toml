@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "b200-kernel-lab"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+  "modal>=1.0,<2", "ncu-report>=2026.4.0,<2027",
+  "perfetto>=0.14,<1", "fastapi>=0.115,<1", "uvicorn>=0.34,<1",
+  "pandas>=2.2,<4",
+]
+
+[tool.setuptools]
+py-modules = ["run", "lab"]
+
+[tool.setuptools.packages.find]
+include = ["kernels*", "baselines*", "modal_runner*", "local_analysis*", "dashboard*"]
+
+[tool.setuptools.package-data]
+dashboard = ["static/*"]
+baselines = ["*.cpp", "*.cu"]
