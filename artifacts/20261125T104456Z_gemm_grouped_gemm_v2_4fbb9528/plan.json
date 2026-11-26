@@ -1,0 +1,43 @@
+{
+  "id": "20261125T104456Z_gemm_grouped_gemm_v2_4fbb9528",
+  "op": "gemm",
+  "command": "profile",
+  "kernel": "grouped_gemm_v2",
+  "custom": true,
+  "compare_v1": false,
+  "scenarios": [
+    {
+      "id": "G7_moe_grouped_decode",
+      "M": 416,
+      "N": 5120,
+      "K": 2304,
+      "M_list": [
+        16,
+        48,
+        8,
+        128,
+        32,
+        96,
+        24,
+        64
+      ],
+      "dtype": "nvfp4",
+      "acc_dtype": "fp32",
+      "out_dtype": "bf16"
+    }
+  ],
+  "tools": [
+    "ncu"
+  ],
+  "benchmark_policy": {
+    "seed": 41,
+    "warmup": 4,
+    "samples": 25,
+    "l2_flush_bytes": 201326592,
+    "order": "shuffled_interleaved",
+    "timing": "single"
+  },
+  "profile_candidates": [
+    "Grouped v1 custom_op"
+  ]
+}

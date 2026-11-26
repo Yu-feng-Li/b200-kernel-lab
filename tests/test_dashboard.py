@@ -43,6 +43,14 @@ class DashboardArtifactsTest(unittest.TestCase):
         self.assertEqual(result["status"]["state"], "failed")
         self.assertEqual(result["unreadable"], ["ncu_metrics.json"])
 
+    def test_archived_summary_is_available_without_a_status_file(self):
+        self.assertEqual(server.runs()[0]["state"], "running")
+        self.write("bench_metrics.json", [dict(scenario=self.case, implementations=[])])
+        record = server.runs()[0]
+        self.assertEqual(record["state"], "archived")
+        self.assertEqual(record["views"], ["bench"])
+        self.assertEqual(record["planned_views"], [])
+
     def test_preview_keeps_same_cta_and_exact_relative_nanoseconds(self):
         origin = 1_800_000_000_000_000_000
 

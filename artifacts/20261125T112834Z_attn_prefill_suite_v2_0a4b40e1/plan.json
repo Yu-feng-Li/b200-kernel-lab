@@ -1,0 +1,69 @@
+{
+  "id": "20261125T112834Z_attn_prefill_suite_v2_0a4b40e1",
+  "op": "attn",
+  "command": "bench",
+  "kernel": "prefill_suite_v2",
+  "custom": true,
+  "compare_v1": false,
+  "scenarios": [
+    {
+      "id": "A2_dsv41_main_prefill_d512_mxfp4",
+      "B": 2,
+      "H_q": 64,
+      "H_kv": 64,
+      "S_q": 4096,
+      "S_kv": 4096,
+      "D_qk": 512,
+      "D_v": 512,
+      "q_dtype": "mxfp4",
+      "kv_dtype": "mxfp4",
+      "v_scale_axis": "token",
+      "causal": true,
+      "operation": "attention"
+    },
+    {
+      "id": "A1_dsv41_baseline_prefill_mxfp4",
+      "B": 32,
+      "H_q": 32,
+      "H_kv": 8,
+      "S_q": 1024,
+      "S_kv": 1024,
+      "D_qk": 128,
+      "D_v": 128,
+      "q_dtype": "mxfp4",
+      "kv_dtype": "mxfp4",
+      "v_scale_axis": "token",
+      "causal": true,
+      "operation": "attention"
+    },
+    {
+      "id": "A1_long_prefill",
+      "selector": "A1_long",
+      "B": 2,
+      "H_q": 32,
+      "H_kv": 8,
+      "S_q": 4096,
+      "S_kv": 4096,
+      "D_qk": 128,
+      "D_v": 128,
+      "q_dtype": "mxfp4",
+      "kv_dtype": "mxfp4",
+      "v_scale_axis": "token",
+      "causal": true,
+      "operation": "attention"
+    }
+  ],
+  "tools": [],
+  "benchmark_policy": {
+    "seed": 41,
+    "warmup": 4,
+    "samples": 25,
+    "l2_flush_bytes": 201326592,
+    "order": "shuffled_interleaved",
+    "timing": "single"
+  },
+  "baseline_filters": [
+    "FlashAttention-4 FP8",
+    "cuDNN FP8 SDPA"
+  ]
+}

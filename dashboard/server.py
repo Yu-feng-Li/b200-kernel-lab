@@ -58,10 +58,15 @@ def runs():
             try:
                 plan = read_json(path / "plan.json")
                 status = path / "status.json"
-                state = read_json(status)["state"] if status.exists() else "running"
+                views = [view for view, names in VIEW_FILES.items()
+                         if any((path / name).is_file() for name in names)]
+                state = "archived" if views or (path / "environment.json").is_file() else "running"
+                if status.is_file():
+                    state = read_json(status)["state"]
                 cases = plan["scenarios"]
                 op, command, kernel = (plan[key] for key in ("op", "command", "kernel"))
                 scenario_ids = [case["id"] for case in cases]
+                planned_views = ["bench"] if command == "bench" else plan.get("tools", [])
             except (OSError, ValueError, KeyError, TypeError):
                 continue
             data.append(
@@ -73,9 +78,8 @@ def runs():
                     kernel=kernel,
                     scenarios=scenario_ids,
                     cases=cases,
-                    views=[view for view, names in VIEW_FILES.items()
-                           if any((path / name).is_file() for name in names)],
-                    planned_views=["bench"] if command == "bench" else plan.get("tools", []),
+                    views=views,
+                    planned_views=[] if state == "archived" else planned_views,
                 )
             )
     return data

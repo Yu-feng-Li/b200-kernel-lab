@@ -1,0 +1,73 @@
+{
+  "parser": "Perfetto Trace Processor",
+  "source": "iket.pftrace",
+  "phases": [
+    {
+      "name": "wait_acc_ready",
+      "count": 2304,
+      "median_ns": 4928.0,
+      "p95_ns": 7648,
+      "max_ns": 7904,
+      "sum_ns": 12526688,
+      "share_pct": 59.286368765003
+    },
+    {
+      "name": "writeback",
+      "count": 2304,
+      "median_ns": 2272.0,
+      "p95_ns": 2464,
+      "max_ns": 2688,
+      "sum_ns": 4810848,
+      "share_pct": 22.76880437992685
+    },
+    {
+      "name": "wait_ab_empty",
+      "count": 11364,
+      "median_ns": 224.0,
+      "p95_ns": 576,
+      "max_ns": 1280,
+      "sum_ns": 2692224,
+      "share_pct": 12.741770599059496
+    },
+    {
+      "name": "tma_issue",
+      "count": 11459,
+      "median_ns": 32,
+      "p95_ns": 64,
+      "max_ns": 192,
+      "sum_ns": 466592,
+      "share_pct": 2.2082888449684606
+    },
+    {
+      "name": "mma_issue",
+      "count": 5400,
+      "median_ns": 64.0,
+      "p95_ns": 96,
+      "max_ns": 192,
+      "sum_ns": 324416,
+      "share_pct": 1.5353975934634287
+    },
+    {
+      "name": "scale_to_tmem",
+      "count": 5102,
+      "median_ns": 32.0,
+      "p95_ns": 32,
+      "max_ns": 128,
+      "sum_ns": 170208,
+      "share_pct": 0.805561234921284
+    },
+    {
+      "name": "wait_ab_ready",
+      "count": 3961,
+      "median_ns": 32,
+      "p95_ns": 64,
+      "max_ns": 128,
+      "sum_ns": 138144,
+      "share_pct": 0.6538085826574889
+    }
+  ],
+  "observed_track_ns": 21129120,
+  "wait_track_ns": 15357056,
+  "wait_share_pct": 72.68194794671997,
+  "denominator": "各轨道已记录阶段区间的并集之和。同步等待由 wait_* 阶段定义。"
+}

@@ -26,21 +26,23 @@
 | A3_layer | B4 · H64/1 · D512 · 4,096→512 · I32×128 · hidden 512 | FP8 Indexer · MXFP4 MLA / FP8 Indexer · BF16 MLA | 热 Graph | 投影 + Indexer v3 + MLA v5 **217.840** | Layer · shared Indexer v3 + FA4 BF16 **219.872** | 1.009× | L2 1.883% / 0.278% | [数据](artifacts/20261125T111232Z_attn_sparse_suite_v3_16b1ac5b/bench_metrics.json) |
 <!-- benchmark-results:end -->
 
+G4 和 G5 在同一批 NVFP4 冷单次测试中，`gemm_v6` 的中位数也略低于 cuBLASLt。G4 为 **43.008 µs 对 45.056 µs**，G5 为 **334.816 µs 对 340.000 µs**。主表的这两行采用 MXFP4，以覆盖该格式的库对照和 G5 的峰值专项。 [同批数据](artifacts/20261125T103444Z_gemm_gemm_v6_c7b01d3e/bench_metrics.json)
+
 G7 在热 Graph 中计入专家输出压紧。A4 短形状的最快库对照是 Triton，长形状是 FlashInfer。A3 裸算子在默认形状的冷单次口径可超过 Cake，FA4 BF16 是该批更快的库对照。整层热 Graph 的小幅领先曾随批次波动，表中保留可复现的同批结果。 [G7 三口径](artifacts/20261125T104247Z_gemm_grouped_gemm_v2_e315cdfb/bench_metrics.json) · [A3 扫描](artifacts/20261125T110108Z_attn_sparse_suite_v3_cd69d14a/bench_metrics.json) · [整层独立复测](artifacts/20261125T110739Z_attn_sparse_suite_v3_3f356340/bench_metrics.json)
 
 ## 本地复核与复现
 
-需要 Python 3.11+。安装客户端依赖后，已有结果可以离线校验、解析和浏览。原始 CUDA Events 样本、编译产物、NCU 报告和 IKET 轨迹放在 Git 忽略的 `artifacts/<run_id>/` 下。从新 clone 复核表格时，先放入或链接原始 `artifacts/` 目录。脚本会对缺失数据、对照口径不匹配或 README 漂移返回错误。
+需要 Python 3.11+。仓库附带表格和算子笔记引用的轻量指标摘要及批次元数据。安装客户端依赖后，新克隆可以直接离线运行 `--check` 并预览看板。原始 `.ncu-rep`、`.pftrace` 和大体积编译产物保存在本地的 `artifacts/<run_id>/`，也可通过复现命令生成。脚本会对缺失数据、对照口径不匹配或 README 漂移返回错误。
 
 ```bash
-python -m pip install -e '.[test]'
+python -m pip install -e .
 python run.py --help
-python -m pytest
+python -m unittest discover -s tests -v
 python scripts/build_readme_tables.py --check
 python run.py ui
 ```
 
-[本地看板](http://127.0.0.1:8765/) 可按场景和时间切换批次，比较采样分布、NCU kernel 指标和 IKET 单 CTA 时间线。原始 NCU 报告可下载，完整 IKET 轨迹可在 Perfetto 中查看。
+看板可按场景和时间切换批次，比较计时分布、NCU kernel 指标和 IKET 阶段统计。生成原始产物后，可下载 NCU 报告、预览单 CTA 时间线，或在 Perfetto 中查看完整轨迹。 [打开本地看板](http://127.0.0.1:8765/)
 
 以下命令会实际提交 Modal B200 作业，用于有算力额度时复现。环境版本与工作负载参数保存在各批次的 `environment.json` 和 `plan.json` 中。
 

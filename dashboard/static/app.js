@@ -17,7 +17,7 @@ const families = [
 ];
 const sceneNames = Object.assign({}, ...families.map(([, scenes]) => scenes));
 const viewNames = { bench: "性能对比", ncu: "NCU 硬件诊断", iket: "IKET 时间线" };
-const phases = { passed: "通过", failed: "有失败", running: "进行中" };
+const phases = { passed: "通过", failed: "有失败", running: "进行中", archived: "已归档" };
 const localDate = new Intl.DateTimeFormat("zh-CN", {
   year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
   second: "2-digit", hourCycle: "h23",

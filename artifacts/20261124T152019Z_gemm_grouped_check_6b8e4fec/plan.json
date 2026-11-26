@@ -1,0 +1,61 @@
+{
+  "id": "20261124T152019Z_gemm_grouped_check_6b8e4fec",
+  "op": "gemm",
+  "command": "bench",
+  "kernel": "grouped_check",
+  "custom": true,
+  "compare_v1": false,
+  "scenarios": [
+    {
+      "id": "G7_moe_grouped_decode",
+      "M": 416,
+      "N": 5120,
+      "K": 2304,
+      "M_list": [
+        16,
+        48,
+        8,
+        128,
+        32,
+        96,
+        24,
+        64
+      ],
+      "dtype": "mxfp4",
+      "acc_dtype": "fp32",
+      "out_dtype": "bf16"
+    },
+    {
+      "id": "G7_moe_grouped_decode",
+      "M": 416,
+      "N": 5120,
+      "K": 2304,
+      "M_list": [
+        16,
+        48,
+        8,
+        128,
+        32,
+        96,
+        24,
+        64
+      ],
+      "dtype": "nvfp4",
+      "acc_dtype": "fp32",
+      "out_dtype": "bf16"
+    }
+  ],
+  "tools": [],
+  "benchmark_policy": {
+    "seed": 41,
+    "warmup": 4,
+    "samples": 25,
+    "l2_flush_bytes": 201326592,
+    "order": "shuffled_interleaved",
+    "timing": "graph"
+  },
+  "baseline_filters": [
+    "CUTLASS",
+    "cuBLASLt NVFP4"
+  ]
+}

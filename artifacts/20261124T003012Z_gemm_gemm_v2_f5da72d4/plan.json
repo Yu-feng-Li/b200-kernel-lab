@@ -1,0 +1,30 @@
+{
+  "id": "20261124T003012Z_gemm_gemm_v2_f5da72d4",
+  "op": "gemm",
+  "command": "profile",
+  "kernel": "gemm_v2",
+  "custom": true,
+  "compare_v1": false,
+  "scenarios": [
+    {
+      "id": "G3_dsv41_moe_gate_up_prefill",
+      "M": 4096,
+      "N": 4608,
+      "K": 5120,
+      "dtype": "mxfp4",
+      "accumulator": "fp32",
+      "output": "bf16"
+    }
+  ],
+  "tools": [
+    "iket",
+    "ncu"
+  ],
+  "benchmark_policy": {
+    "seed": 41,
+    "warmup": 4,
+    "samples": 25,
+    "l2_flush_bytes": 201326592,
+    "order": "shuffled_interleaved"
+  }
+}

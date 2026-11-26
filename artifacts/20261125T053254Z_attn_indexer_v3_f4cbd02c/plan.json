@@ -1,0 +1,54 @@
+{
+  "id": "20261125T053254Z_attn_indexer_v3_f4cbd02c",
+  "op": "attn",
+  "command": "bench",
+  "kernel": "indexer_v3",
+  "custom": true,
+  "compare_v1": false,
+  "scenarios": [
+    {
+      "id": "A4_dsv41_indexer_decode_long_ctx",
+      "B": 4,
+      "H_q": 32,
+      "H_kv": 1,
+      "S_q": 1,
+      "S_kv": 16384,
+      "D_qk": 128,
+      "D_v": 128,
+      "q_dtype": "fp8",
+      "kv_dtype": "mxfp4",
+      "causal": false,
+      "operation": "index_scores",
+      "score_reduction": "weighted_relu"
+    },
+    {
+      "id": "A4_long_indexer",
+      "selector": "A4_long",
+      "B": 8,
+      "H_q": 32,
+      "H_kv": 1,
+      "S_q": 1,
+      "S_kv": 65536,
+      "D_qk": 128,
+      "D_v": 128,
+      "q_dtype": "fp8",
+      "kv_dtype": "mxfp4",
+      "causal": false,
+      "operation": "index_scores",
+      "score_reduction": "weighted_relu"
+    }
+  ],
+  "tools": [],
+  "benchmark_policy": {
+    "seed": 41,
+    "warmup": 4,
+    "samples": 25,
+    "l2_flush_bytes": 201326592,
+    "order": "shuffled_interleaved",
+    "timing": "auto"
+  },
+  "baseline_filters": [
+    "FlashInfer Paged MQA FP8",
+    "Triton Indexer FP8 Q"
+  ]
+}

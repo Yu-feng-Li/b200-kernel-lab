@@ -1,0 +1,45 @@
+{
+  "id": "20261125T033432Z_gemm_gemm_v5_a7a270ce",
+  "op": "gemm",
+  "command": "bench",
+  "kernel": "gemm_v5",
+  "custom": true,
+  "compare_v1": false,
+  "scenarios": [
+    {
+      "id": "G5_fp4_peak_stress",
+      "M": 8192,
+      "N": 8192,
+      "K": 16384,
+      "dtype": "mxfp4",
+      "acc_dtype": "fp32",
+      "out_dtype": "bf16"
+    },
+    {
+      "id": "G5_fp4_peak_stress",
+      "M": 8192,
+      "N": 8192,
+      "K": 16384,
+      "dtype": "nvfp4",
+      "acc_dtype": "fp32",
+      "out_dtype": "bf16"
+    }
+  ],
+  "tools": [],
+  "benchmark_policy": {
+    "seed": 41,
+    "warmup": 4,
+    "samples": 25,
+    "l2_flush_bytes": 201326592,
+    "order": "shuffled_interleaved",
+    "timing": "single"
+  },
+  "baseline_filters": [
+    "256×192×256 / 2×1",
+    "cuBLASLt NVFP4"
+  ],
+  "candidate_filters": [
+    "gemm_v4",
+    "CLC"
+  ]
+}

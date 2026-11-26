@@ -1,0 +1,518 @@
+{
+  "parser": "NVIDIA ncu_report",
+  "source": "report.ncu-rep",
+  "actions": [
+    {
+      "kernel": "kernel_cutlass_kernel_kernelsgemm_blackwellSm100BlockScaledPersistentDenseGemmKernel_object_at__TiledMMA_ThrLayoutVMNK21111000_PermutationMNK____MMAAtom_ThrID21_ShapeMNK25625664_TVLayoutA_0",
+      "counters": {
+        "duration_ns": 43456.0,
+        "read_bytes": 25088000.0,
+        "write_bytes": 1222912.0,
+        "compute_sol": 67.48537976878855,
+        "memory_sol": 38.61203559087212,
+        "dram_sol": 7.903977482465854,
+        "l2_hit": 82.50630172742169,
+        "l2_tex_read_sectors": 10018580.0,
+        "l2_tex_read_hits": 9006676.0,
+        "l2_read_sectors": 10785168.0,
+        "l2_write_sectors": 1772513.0,
+        "registers_per_thread": 41,
+        "shared_bytes_per_cta": 229376,
+        "threads_per_cta": 224,
+        "cta_count": 576,
+        "waves_per_sm": 3.891891891891892,
+        "occupancy": 9.901944934896223,
+        "tensor_active": 77.49154137647388,
+        "xu_pipe_active": null,
+        "sm_active": 83.91942152815126,
+        "shared_wavefronts": 304694,
+        "shared_wavefronts_excessive": 0,
+        "register_spill_loads": 0,
+        "register_spill_stores": 0,
+        "dram_gbps": 605.460972017673
+      },
+      "stalls": [
+        {
+          "name": "long_scoreboard",
+          "value": 79.14533600846944
+        },
+        {
+          "name": "wait",
+          "value": 6.159459819154834
+        },
+        {
+          "name": "short_scoreboard",
+          "value": 2.5107163901581475
+        },
+        {
+          "name": "barrier",
+          "value": 2.3487623981889505
+        },
+        {
+          "name": "mio_throttle",
+          "value": 0.9792726196620514
+        },
+        {
+          "name": "not_selected",
+          "value": 0.16772235277576636
+        },
+        {
+          "name": "math_pipe_throttle",
+          "value": 0.07220410767877966
+        },
+        {
+          "name": "lg_throttle",
+          "value": 0.0
+        }
+      ],
+      "peaks": {
+        "dram__bytes.sum.peak_sustained_elapsed.per_second": 7660206185567.01,
+        "sm__ops_path_tensor_src_fp4_dst_fp32.sum.peak_sustained_elapsed.per_second": 1.3678417060382916e+16,
+        "derived__sm__ops_path_tensor_src_fp4_dst_fp32.sum.peak_sustained_elapsed.per_second": null
+      },
+      "long_scoreboard_sites": [
+        {
+          "pc": "0x2b8af190a7e0",
+          "samples": 809,
+          "instruction": "@!P0  BRA 0x2b8af190b770",
+          "file": "/root/kernels/gemm/_blackwell.py",
+          "line": 1554
+        },
+        {
+          "pc": "0x2b8af190b790",
+          "samples": 243,
+          "instruction": "@!P0  NANOSLEEP.SYNCS 0x989680",
+          "file": "/root/kernels/gemm/_blackwell.py",
+          "line": 1565
+        },
+        {
+          "pc": "0x2b8af1908b70",
+          "samples": 114,
+          "instruction": "@P1   BRA 0x2b8af1908bb0",
+          "file": "/root/kernels/gemm/gemm_v1.py",
+          "line": 16
+        },
+        {
+          "pc": "0x2b8af190aa70",
+          "samples": 50,
+          "instruction": "      FENCE.VIEW.ASYNC.S",
+          "file": "/root/kernels/gemm/_blackwell.py",
+          "line": 1626
+        },
+        {
+          "pc": "0x2b8af1909d80",
+          "samples": 44,
+          "instruction": "@!P0  BRA 0x2b8af190b5f0",
+          "file": "/root/kernels/gemm/_blackwell.py",
+          "line": 1439
+        },
+        {
+          "pc": "0x2b8af190aa80",
+          "samples": 44,
+          "instruction": "      BAR.SYNC.DEFER_BLOCKING 0x1, 0x80",
+          "file": "/root/kernels/gemm/_blackwell.py",
+          "line": 1630
+        },
+        {
+          "pc": "0x2b8af19085e0",
+          "samples": 41,
+          "instruction": "@!P1  BRA 0x2b8af190b170",
+          "file": "/root/kernels/gemm/_blackwell.py",
+          "line": 822
+        },
+        {
+          "pc": "0x2b8af1909810",
+          "samples": 38,
+          "instruction": "      BRA.U UP0, 0x2b8af1909c30",
+          "file": "/root/kernels/gemm/_blackwell.py",
+          "line": 1352
+        }
+      ],
+      "nvtx": [
+        "b200_lab_subject_0"
+      ],
+      "stage": "gemm_v6",
+      "implementation": {
+        "name": "gemm_v6",
+        "dtype": "nvfp4",
+        "validation": {
+          "max_abs_error": 2.0,
+          "relative_l2_error": 0.0016590591985732317
+        },
+        "layout": {
+          "m_storage": 4096,
+          "k_storage": 5120,
+          "input_policy": "compact",
+          "tile": [
+            256,
+            256
+          ],
+          "cluster": [
+            2,
+            1
+          ],
+          "ab_stages": 5,
+          "acc_stages": 1,
+          "c_stages": 4,
+          "tmem_cols_used": 512,
+          "early_acc_release": false,
+          "k_tile": 256,
+          "swizzle_size": 1,
+          "raster_along_m": false,
+          "multicast": {
+            "A": 1,
+            "B": 1,
+            "SFA": 1,
+            "SFB": 2
+          },
+          "scheduler": "clc",
+          "tma_cache_policy": {
+            "A": null,
+            "B": null,
+            "SFA": null,
+            "SFB": null
+          }
+        },
+        "nvtx": "b200_lab_subject_0"
+      },
+      "roofline": {
+        "intensity": 7345.755567879974,
+        "tflops": 4447.568306332842,
+        "dram_peak_gbps": 7660.20618556701,
+        "tensor_peak_tflops": 9000,
+        "work": "逻辑 FLOP，排除填充",
+        "traffic": "NCU 实测 DRAM 读写总字节数",
+        "tensor_peak_source": "B200 Dense FP4 标称峰值",
+        "dense_fp4_peak_pct": 49.41742562592047
+      }
+    },
+    {
+      "kernel": "kernel_cutlass_kernel_kernelsgemm_blackwellSm100BlockScaledPersistentDenseGemmKernel_object_at__TiledMMA_ThrLayoutVMNK21111000_PermutationMNK____MMAAtom_ThrID21_ShapeMNK25619264_TVLayoutA_0",
+      "counters": {
+        "duration_ns": 41408.0,
+        "read_bytes": 25088000.0,
+        "write_bytes": 1289216.0,
+        "compute_sol": 60.93772591219281,
+        "memory_sol": 40.54107043637721,
+        "dram_sol": 8.312438485244526,
+        "l2_hit": 81.22948262243904,
+        "l2_tex_read_sectors": 10208124.0,
+        "l2_tex_read_hits": 9252268.0,
+        "l2_read_sectors": 10998022.0,
+        "l2_write_sectors": 1771694.0,
+        "registers_per_thread": 45,
+        "shared_bytes_per_cta": 227328,
+        "threads_per_cta": 192,
+        "cta_count": 132,
+        "waves_per_sm": 0.8918918918918919,
+        "occupancy": 8.66379265690073,
+        "tensor_active": 78.84541220049019,
+        "xu_pipe_active": null,
+        "sm_active": 72.59043328757757,
+        "shared_wavefronts": 296958,
+        "shared_wavefronts_excessive": 0,
+        "register_spill_loads": 0,
+        "register_spill_stores": 0,
+        "dram_gbps": 637.0077279752704
+      },
+      "stalls": [
+        {
+          "name": "long_scoreboard",
+          "value": 70.3733143671866
+        },
+        {
+          "name": "wait",
+          "value": 7.986385050550863
+        },
+        {
+          "name": "barrier",
+          "value": 7.910732238418975
+        },
+        {
+          "name": "short_scoreboard",
+          "value": 2.219969240553101
+        },
+        {
+          "name": "mio_throttle",
+          "value": 1.0698559470599638
+        },
+        {
+          "name": "not_selected",
+          "value": 0.3146061930431589
+        },
+        {
+          "name": "math_pipe_throttle",
+          "value": 0.1716147802704895
+        },
+        {
+          "name": "lg_throttle",
+          "value": 0.0
+        }
+      ],
+      "peaks": {
+        "dram__bytes.sum.peak_sustained_elapsed.per_second": 7663307573415.765,
+        "sm__ops_path_tensor_src_fp4_dst_fp32.sum.peak_sustained_elapsed.per_second": 1.6310313149922722e+16,
+        "derived__sm__ops_path_tensor_src_fp4_dst_fp32.sum.peak_sustained_elapsed.per_second": null
+      },
+      "long_scoreboard_sites": [
+        {
+          "pc": "0x2b8af195fb20",
+          "samples": 750,
+          "instruction": "@!P0  BRA 0x2b8af1960950",
+          "file": "/root/kernels/gemm/_blackwell.py",
+          "line": 1562
+        },
+        {
+          "pc": "0x2b8af195d940",
+          "samples": 173,
+          "instruction": "@P1   BRA 0x2b8af195d980",
+          "file": "/root/kernels/gemm/gemm_v1.py",
+          "line": 16
+        },
+        {
+          "pc": "0x2b8af195fe30",
+          "samples": 81,
+          "instruction": "      FENCE.VIEW.ASYNC.S",
+          "file": "/root/kernels/gemm/_blackwell.py",
+          "line": 1626
+        },
+        {
+          "pc": "0x2b8af195fe40",
+          "samples": 69,
+          "instruction": "      BAR.SYNC.DEFER_BLOCKING 0x1, 0x80",
+          "file": "/root/kernels/gemm/_blackwell.py",
+          "line": 1630
+        },
+        {
+          "pc": "0x2b8af195e940",
+          "samples": 52,
+          "instruction": "      BRA.U UP0, 0x2b8af195ed60",
+          "file": "/root/kernels/gemm/_blackwell.py",
+          "line": 1352
+        },
+        {
+          "pc": "0x2b8af195feb0",
+          "samples": 44,
+          "instruction": "      BAR.SYNC.DEFER_BLOCKING 0x1, 0x80",
+          "file": "/root/kernels/gemm/_blackwell.py",
+          "line": 1644
+        },
+        {
+          "pc": "0x2b8af1960970",
+          "samples": 7,
+          "instruction": "@!P0  NANOSLEEP.SYNCS 0x989680",
+          "file": "/root/kernels/gemm/_blackwell.py",
+          "line": 1565
+        },
+        {
+          "pc": "0x2b8af195d920",
+          "samples": 5,
+          "instruction": "      UPRMT UR38, URZ, 0x5410, UR16",
+          "file": "/root/kernels/gemm/_blackwell.py",
+          "line": 1180
+        }
+      ],
+      "nvtx": [
+        "b200_lab_subject_1"
+      ],
+      "stage": "gemm_v5",
+      "implementation": {
+        "name": "gemm_v5",
+        "dtype": "nvfp4",
+        "validation": {
+          "max_abs_error": 2.0,
+          "relative_l2_error": 0.0016590591985732317
+        },
+        "layout": {
+          "m_storage": 4096,
+          "k_storage": 5120,
+          "input_policy": "compact",
+          "tile": [
+            256,
+            192
+          ],
+          "cluster": [
+            2,
+            2
+          ],
+          "ab_stages": 6,
+          "acc_stages": 2,
+          "c_stages": 2,
+          "tmem_cols_used": 432,
+          "early_acc_release": true,
+          "k_tile": 256,
+          "swizzle_size": 1,
+          "raster_along_m": true,
+          "multicast": {
+            "A": 2,
+            "B": 1,
+            "SFA": 2,
+            "SFB": 2
+          }
+        },
+        "nvtx": "b200_lab_subject_1"
+      },
+      "roofline": {
+        "intensity": 7327.290655693156,
+        "tflops": 4667.540772797527,
+        "dram_peak_gbps": 7663.307573415765,
+        "tensor_peak_tflops": 9000,
+        "work": "逻辑 FLOP，排除填充",
+        "traffic": "NCU 实测 DRAM 读写总字节数",
+        "tensor_peak_source": "B200 Dense FP4 标称峰值",
+        "dense_fp4_peak_pct": 51.861564142194744
+      }
+    },
+    {
+      "kernel": "nvjet_sm100_ootst_128x256_256x5_2x1_2cta_v_bz_Avec16UE4M3_Bvec16UE4M3_TNT",
+      "counters": {
+        "duration_ns": 36928.0,
+        "read_bytes": 25110528.0,
+        "write_bytes": 2098688.0,
+        "compute_sol": 68.1647802915934,
+        "memory_sol": 40.210641108767184,
+        "dram_sol": 9.6163798563234,
+        "l2_hit": 78.36859150699591,
+        "l2_tex_read_sectors": 10089948.0,
+        "l2_tex_read_hits": 9204780.0,
+        "l2_read_sectors": 10837044.0,
+        "l2_write_sectors": 1769495.0,
+        "registers_per_thread": 255,
+        "shared_bytes_per_cta": 212312,
+        "threads_per_cta": 256,
+        "cta_count": 576,
+        "waves_per_sm": 3.891891891891892,
+        "occupancy": 9.376925944673513,
+        "tensor_active": 80.5829938274135,
+        "xu_pipe_active": null,
+        "sm_active": 82.4132840198311,
+        "shared_wavefronts": 301396,
+        "shared_wavefronts_excessive": 0,
+        "register_spill_loads": 0,
+        "register_spill_stores": 0,
+        "dram_gbps": 736.8180242634315
+      },
+      "stalls": [
+        {
+          "name": "long_scoreboard",
+          "value": 71.34398193393308
+        },
+        {
+          "name": "wait",
+          "value": 6.943609559500176
+        },
+        {
+          "name": "short_scoreboard",
+          "value": 5.781178449318893
+        },
+        {
+          "name": "barrier",
+          "value": 2.8290659257460287
+        },
+        {
+          "name": "mio_throttle",
+          "value": 1.8837396985306918
+        },
+        {
+          "name": "math_pipe_throttle",
+          "value": 0.8399455611329021
+        },
+        {
+          "name": "not_selected",
+          "value": 0.2021066715043766
+        },
+        {
+          "name": "lg_throttle",
+          "value": 0.0
+        }
+      ],
+      "peaks": {
+        "dram__bytes.sum.peak_sustained_elapsed.per_second": 7662114384748.7,
+        "sm__ops_path_tensor_src_fp4_dst_fp32.sum.peak_sustained_elapsed.per_second": 1.576180553206239e+16,
+        "derived__sm__ops_path_tensor_src_fp4_dst_fp32.sum.peak_sustained_elapsed.per_second": null
+      },
+      "long_scoreboard_sites": [
+        {
+          "pc": "0x2b8af1965420",
+          "samples": 446,
+          "instruction": "@!P0  NANOSLEEP.SYNCS 0xc350",
+          "file": null,
+          "line": null
+        },
+        {
+          "pc": "0x2b8af1966c30",
+          "samples": 404,
+          "instruction": "@!P0  NANOSLEEP.SYNCS 0xc350",
+          "file": null,
+          "line": null
+        },
+        {
+          "pc": "0x2b8af1963df0",
+          "samples": 71,
+          "instruction": "      BRA P1, 0x2b8af1963e30",
+          "file": null,
+          "line": null
+        },
+        {
+          "pc": "0x2b8af1963950",
+          "samples": 49,
+          "instruction": "      BRA !P4, 0x2b8af1963af0",
+          "file": null,
+          "line": null
+        },
+        {
+          "pc": "0x2b8af1963c10",
+          "samples": 36,
+          "instruction": "      BRA P0, 0x2b8af1963c50",
+          "file": null,
+          "line": null
+        },
+        {
+          "pc": "0x2b8af19639d0",
+          "samples": 31,
+          "instruction": "      BRA !P3, 0x2b8af1963aa0",
+          "file": null,
+          "line": null
+        },
+        {
+          "pc": "0x2b8af1963a70",
+          "samples": 20,
+          "instruction": "      UIADD3.64 UR52, UPT, UPT, UR52, 0x800, URZ",
+          "file": null,
+          "line": null
+        },
+        {
+          "pc": "0x2b8af1964550",
+          "samples": 17,
+          "instruction": "      BRA !P3, 0x2b8af1964b60",
+          "file": null,
+          "line": null
+        }
+      ],
+      "nvtx": [
+        "b200_lab_subject_2"
+      ],
+      "stage": "cuBLASLt NVFP4",
+      "implementation": {
+        "name": "cuBLASLt NVFP4",
+        "dtype": "nvfp4",
+        "validation": {
+          "max_abs_error": 2.0,
+          "relative_l2_error": 0.0016590591985732317
+        },
+        "layout": {},
+        "nvtx": "b200_lab_subject_2"
+      },
+      "roofline": {
+        "intensity": 7103.237679468603,
+        "tflops": 5233.793552859618,
+        "dram_peak_gbps": 7662.1143847487,
+        "tensor_peak_tflops": 9000,
+        "work": "逻辑 FLOP，排除填充",
+        "traffic": "NCU 实测 DRAM 读写总字节数",
+        "tensor_peak_source": "B200 Dense FP4 标称峰值",
+        "dense_fp4_peak_pct": 58.153261698440204
+      }
+    }
+  ]
+}
