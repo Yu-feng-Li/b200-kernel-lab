@@ -1,30 +1,30 @@
-import pytest
+import unittest
 
 from scripts.build_readme_tables import END, START, Evidence, matched_pair, replace_table
 
 
-def test_compare_only_the_requested_format_and_timing_mode():
-    def row(name, kind, dtype, cold=None, graph=None):
-        modes = {"warm_graph": {"median_us": graph}} if graph else {}
-        if cold:
-            modes["cold_single"] = {"median_us": cold}
-        return dict(name=name, kind=kind, dtype=dtype, median_us=graph or cold, timing_modes=modes)
+class ReadmeTablesTest(unittest.TestCase):
+    def test_compare_only_the_requested_format_and_timing_mode(self):
+        def row(name, kind, dtype, cold=None, graph=None):
+            modes = {"warm_graph": {"median_us": graph}} if graph else {}
+            if cold:
+                modes["cold_single"] = {"median_us": cold}
+            return dict(name=name, kind=kind, dtype=dtype, median_us=graph or cold, timing_modes=modes)
 
-    group = {"implementations": [
-        row("graph-only", "研发", "nvfp4", graph=1),
-        row("custom", "研发", "nvfp4", cold=5, graph=2),
-        row("target-library", "对照实现", "nvfp4", cold=8, graph=3),
-        row("other-format", "开源", "mxfp4", cold=2),
-        row("slower", "闭源库", "nvfp4", cold=11),
-    ]}
-    evidence = Evidence("test", "case", "run", dtype="nvfp4", wrapped_baseline="target-library")
-    (custom_us, custom), (library_us, library) = matched_pair(group, evidence)
-    assert (custom_us, custom["name"]) == (5, "custom")
-    assert (library_us, library["name"]) == (8, "target-library")
+        group = {"implementations": [
+            row("graph-only", "研发", "nvfp4", graph=1),
+            row("custom", "研发", "nvfp4", cold=5, graph=2),
+            row("target-library", "对照实现", "nvfp4", cold=8, graph=3),
+            row("other-format", "开源", "mxfp4", cold=2),
+            row("slower", "闭源库", "nvfp4", cold=11),
+        ]}
+        evidence = Evidence("test", "case", "run", dtype="nvfp4", wrapped_baseline="target-library")
+        (custom_us, custom), (library_us, library) = matched_pair(group, evidence)
+        self.assertEqual((custom_us, custom["name"]), (5, "custom"))
+        self.assertEqual((library_us, library["name"]), (8, "target-library"))
 
-
-def test_generated_block_replacement_preserves_surrounding_prose():
-    draft = f"before\n{START}\nold\n{END}\nafter\n"
-    assert replace_table(draft, "new") == f"before\n{START}\nnew\n{END}\nafter\n"
-    with pytest.raises(ValueError, match="marker pair"):
-        replace_table(f"{END}\n{START}", "new")
+    def test_generated_block_replacement_preserves_surrounding_prose(self):
+        draft = f"before\n{START}\nold\n{END}\nafter\n"
+        self.assertEqual(replace_table(draft, "new"), f"before\n{START}\nnew\n{END}\nafter\n")
+        with self.assertRaisesRegex(ValueError, "marker pair"):
+            replace_table(f"{END}\n{START}", "new")
