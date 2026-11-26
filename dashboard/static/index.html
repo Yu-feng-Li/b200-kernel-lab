@@ -2,40 +2,56 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0d121b" />
     <title>B200 Kernel Lab</title>
-    <link href="/static/style.css" rel="stylesheet" />
-    <script
-      src="https://cdn.jsdelivr.net/npm/echarts@5.6.0/dist/echarts.min.js"
-      defer
-    ></script>
-    <script src="/static/app.js" defer></script>
+    <link rel="stylesheet" href="/static/style.css?v=2" />
+    <script defer src="/static/echarts-5.6.0.min.js"></script>
+    <script type="module" src="/static/app.js?v=2"></script>
   </head>
   <body>
-    <header>
-      <div class="shell mast">
-        <strong>B200 Kernel Lab</strong><span>算子实测与剖析</span>
-      </div>
-    </header>
-    <main class="shell">
-      <div class="selection">
-        <div>
-          <h1 id="title">实验工作台</h1>
-          <p id="context">正在读取本地产物</p>
+    <a class="skip-link" href="#main">跳到实验内容</a>
+    <aside class="sidebar" aria-label="场景导航">
+      <div class="brand"><i class="brand-mark" aria-hidden="true"></i><div><strong>Kernel Lab</strong><span>NVIDIA B200</span></div></div>
+      <nav id="scenes" aria-label="实验场景"></nav>
+      <p class="sidebar-foot"><span class="dot" aria-hidden="true"></span><span id="inventory">正在读取本地批次</span></p>
+    </aside>
+    <main id="main">
+      <header class="topbar">
+        <div class="breadcrumb"><span>实验工作台</span><span aria-hidden="true">/</span><span id="breadcrumb">GEMM</span></div>
+        <div class="top-actions">
+          <button class="button quiet" id="refresh" type="button" aria-label="刷新批次" title="刷新批次">↻</button>
+          <button class="button" id="files-open" type="button" disabled>原始产物 <span aria-hidden="true">↗</span></button>
         </div>
-        <label for="runs"
-          >实验批次
-          <select id="runs"></select
-        ></label>
+      </header>
+      <div class="workspace">
+        <header class="page-header">
+          <div class="hero">
+            <div class="eyebrow"><span id="scene-code"></span><span id="scene-family"></span></div>
+            <h1 id="title">实验工作台</h1>
+            <p class="shape" id="context"></p>
+          </div>
+          <label class="mobile-scene">实验场景<select id="scene-select"></select></label>
+        </header>
+        <nav class="tabs" role="tablist" aria-label="实验视图">
+          <button role="tab" type="button" id="bench-tab" data-tab="bench" aria-controls="panel">性能对比</button>
+          <button role="tab" type="button" id="ncu-tab" data-tab="ncu" aria-controls="panel">NCU 硬件诊断</button>
+          <button role="tab" type="button" id="iket-tab" data-tab="iket" aria-controls="panel">IKET 时间线</button>
+        </nav>
+        <div class="filters" id="filters"></div>
+        <div id="run-status"></div>
+        <section id="panel" role="tabpanel" tabindex="0"><p class="empty">正在读取本地产物…</p></section>
+        <footer id="run-footer" class="run-footer" hidden></footer>
       </div>
-      <nav role="tablist" aria-label="实验视图">
-        <button role="tab" id="bench-tab" data-tab="bench">性能对比</button
-        ><button role="tab" id="iket-tab" data-tab="iket">
-          IKET · Perfetto</button
-        ><button role="tab" id="ncu-tab" data-tab="ncu">NCU · 硬件指标</button>
-      </nav>
-      <section id="panel" role="tabpanel" aria-live="polite"></section>
-      <footer id="files"></footer>
     </main>
+    <dialog id="batch-dialog" aria-labelledby="batch-title">
+      <header><div><h2 id="batch-title">选择实验批次</h2><p id="batch-scope"></p></div><form method="dialog"><button class="button quiet" aria-label="关闭批次选择">×</button></form></header>
+      <label class="search"><span class="sr-only">搜索实验批次</span><input id="batch-search" type="search" placeholder="搜索算子、日期或批次 ID" autocomplete="off" /></label>
+      <div id="batch-list" class="batch-list"></div>
+    </dialog>
+    <dialog id="files-dialog" aria-labelledby="files-title">
+      <header><div><h2 id="files-title">原始产物</h2><p id="files-run"></p></div><form method="dialog"><button class="button quiet" aria-label="关闭产物列表">×</button></form></header>
+      <div id="files" class="file-list"></div>
+    </dialog>
   </body>
 </html>

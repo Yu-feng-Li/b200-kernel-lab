@@ -1,540 +1,346 @@
-"use strict";
+import { byId, panel, esc, number, dtypeLabel, labels, fileUrl, empty, clearCharts, getJSON } from "./ui.js";
+import { benchSelection, renderBench, variantLabel } from "./bench.js";
+import { actionName, renderNcu, renderIket } from "./profiles.js";
 
-const byId = (id) => document.getElementById(id);
-const panel = byId("panel");
-const runControl = byId("runs");
-const tabs = [...document.querySelectorAll("[role=tab]")];
-const perfettoOrigin = "https://ui.perfetto.dev";
-const colors = ["#286aa5", "#168779", "#aa642c", "#7657a8", "#ca5d64"];
-let run;
-let tab = "bench";
-let request = 0;
-let closePerfetto = () => {};
-let charts = [];
-const chartObservers = new Map();
+const families = [
+  ["GEMM", {
+    G1: "小 M MoE Decode", G2: "TP4 MoE Down", G3: "MoE Gate / Up Prefill", G4: "宽 N 投影",
+    G5: "Dense FP4 峰值测试", G6: "窄投影 Split-K", G7: "变长专家 Grouped GEMM",
+  }],
+  ["Attention", {
+    A1: "D128 因果 GQA", A2: "D512 因果 Prefill", A3: "共享 Latent MLA Decode", A4: "候选打分 Indexer",
+  }],
+  ["Attention 扩展", {
+    A1_long: "长序列因果 GQA", A3_sweep: "MLA 形状扫描", A3_layer: "单层 Decode",
+    A4_long: "64K 候选 Indexer", A4_to_A3: "Indexer → Top-K → MLA",
+  }],
+];
+const sceneNames = Object.assign({}, ...families.map(([, scenes]) => scenes));
+const viewNames = { bench: "性能对比", ncu: "NCU 硬件诊断", iket: "IKET 时间线" };
+const phases = { passed: "通过", failed: "有失败", running: "进行中" };
+const localDate = new Intl.DateTimeFormat("zh-CN", {
+  year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+  second: "2-digit", hourCycle: "h23",
+});
 
-const escape = (value) =>
-  String(value).replace(
-    /[&<>"']/g,
-    (token) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        token
-      ],
-  );
-const fmt = (value, digits = 2) =>
-  Number.isFinite(value)
-    ? value.toLocaleString("zh-CN", { maximumFractionDigits: digits })
-    : "—";
-const fmtError = (value) =>
-  Number.isFinite(value) && value !== 0 && Math.abs(value) < 0.001
-    ? value.toExponential(3)
-    : fmt(value, 5);
-const file = (name) =>
-  "/api/runs/" +
-  encodeURIComponent(run.plan.id) +
-  "/files/" +
-  encodeURIComponent(name);
-const card = (label, value) =>
-  `<div class="kpi"><span>${escape(label)}</span><strong>${escape(value)}</strong></div>`;
-const table = (headers, rows) =>
-  `<div class="scroll"><table><thead><tr>${headers.map((h) => `<th scope="col">${escape(h)}</th>`).join("")}</tr></thead><tbody>${rows.map((row) => `<tr>${row.map((d) => `<td>${escape(d)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
-const chartSlot = (id, label) =>
-  `<div class="chart" id="${id}" role="img" aria-label="${escape(label)}"></div>`;
+const tabs = Array.from(document.querySelectorAll("[data-tab]"));
+const filters = byId("filters");
+const batchDialog = byId("batch-dialog");
+const batchSearch = byId("batch-search");
+const filesDialog = byId("files-dialog");
+const sceneSelect = byId("scene-select");
+const backToBench = '<button class="button" type="button" data-view="bench">返回性能对比</button>';
+let records = [];
+let cases = new Map();
+let state = fromLocation();
+let selected = null;
+const viewedBatches = new Map();
+let recordRequest;
+let viewRequest;
+let listRequest;
 
-function drawChart(id, options) {
-  if (!window.echarts) {
-    byId(id).textContent = "图表资源未加载。实测数值见表格。";
+function fromLocation() {
+  const params = new URLSearchParams(location.search);
+  const legacy = /^#(\d{8}T\d{6}Z_\w+)$/.exec(location.hash)?.[1];
+  const view = params.get("view");
+  return {
+    run: params.get("run") || legacy || "", scene: params.get("scene") || "",
+    view: Object.hasOwn(viewNames, view) ? view : "",
+    format: params.get("format") || "", variant: params.get("variant") || "",
+    timing: params.get("timing") || "", baseline: params.get("baseline") || "",
+    action: Math.max(0, Math.trunc(Number(params.get("action"))) || 0),
+  };
+}
+
+function saveLocation(method) {
+  const url = new URL(location.href);
+  url.search = "";
+  if (/^#\d{8}T\d{6}Z_/.test(url.hash)) url.hash = "";
+  for (const [key, value] of Object.entries(state)) if (value) url.searchParams.set(key, value);
+  history[method](null, "", url);
+}
+
+function sceneKey(scenario) {
+  return scenario.sweep || scenario.selector ||
+    /^(A1_long|A3_sweep|A4_long|A4_to_A3|A3_layer)(?:_|$)/.exec(scenario.id)?.[1] ||
+    scenario.id.split("_", 1)[0];
+}
+
+function caseShape(s) {
+  if (!s) return "";
+  const n = (value) => number(value, 0);
+  if (s.M) return [
+    s.M_list ? `M 合计 ${n(s.M)}（${s.M_list.length} 专家）` : `M ${n(s.M)}`,
+    `N ${n(s.N)}`, `K ${n(s.K)}`,
+    s.acc_dtype || s.accumulator ? `${dtypeLabel(s.acc_dtype || s.accumulator)} 累加` : "",
+    s.out_dtype || s.output ? `${dtypeLabel(s.out_dtype || s.output)} 输出` : "",
+  ].filter(Boolean).join(" · ");
+  if (!s.B) return "";
+  const dimensions = s.D_qk === s.D_v ? n(s.D_qk) : `${n(s.D_qk)} / ${n(s.D_v)}`;
+  return [`Batch ${n(s.B)}`, `Q ${n(s.S_q)}`, `KV ${n(s.S_kv)}`, `头 ${n(s.H_q)} / ${n(s.H_kv)}`,
+    s.D_qk ? `D ${dimensions}` : "", s.causal ? "因果" : "", s.top_k ? `Top-K ${n(s.top_k)}` : ""].filter(Boolean).join(" · ");
+}
+
+function family() { return state.scene.startsWith("G") ? "GEMM" : "Attention"; }
+function sceneName() { return sceneNames[state.scene] || state.scene; }
+function runName(record) { return record.kernel.replace(/^.*\//, "").replace(/\.py$/, ""); }
+function runDate(id) {
+  const [, y, m, d, h, min, sec] = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z/.exec(id) || [];
+  return y ? localDate.format(new Date(`${y}-${m}-${d}T${h}:${min}:${sec}Z`)) : id;
+}
+
+function scenePool() {
+  return records.filter((record) => record.keys.has(state.scene) &&
+    (record.views.includes(state.view) || record.planned_views.includes(state.view)));
+}
+
+function pickBatch(pool) {
+  const actual = pool.filter((record) => record.views.includes(state.view));
+  return actual.find((record) => record.state === "passed") || actual[0] || pool[0];
+}
+
+function resolveState() {
+  const previous = records.find(({ id }) => id === state.run);
+  if (!cases.has(state.scene)) {
+    state.scene = previous?.keys.values().next().value || (cases.has("G5") ? "G5" : cases.keys().next().value) || "";
+  }
+  if (!state.view) state.view = previous?.views[0] || previous?.planned_views[0] || "bench";
+  if (!Object.hasOwn(viewNames, state.view)) state.view = "bench";
+  const pool = scenePool();
+  const saved = viewedBatches.get(`${state.scene}/${state.view}`);
+  const record = pool.find(({ id }) => id === state.run) ||
+    pool.find(({ id }) => id === saved) || pickBatch(pool);
+  if (state.run !== record?.id) state.action = 0;
+  state.run = record?.id || "";
+  if (record) viewedBatches.set(`${state.scene}/${state.view}`, record.id);
+  return record;
+}
+
+function renderNavigation() {
+  const extra = [...cases.keys()].filter((key) => !Object.hasOwn(sceneNames, key));
+  const groups = [...families.map(([name, entries]) => [name, Object.keys(entries)]), ["其他场景", extra]]
+    .map(([name, keys]) => [name, keys.filter((key) => cases.has(key))]).filter(([, keys]) => keys.length);
+  byId("scenes").innerHTML = groups.map(([name, keys]) => `<div class="nav-group"><h2 class="nav-heading">${name}</h2>
+    <div class="nav-list">${keys.map((key) => `<button class="scene-button" type="button" data-scene="${esc(key)}"
+      title="${esc(sceneNames[key] || key)}"><span class="scene-tag">${esc(key)}</span>
+      <span class="scene-label">${esc(sceneNames[key] || key)}</span></button>`).join("")}</div></div>`).join("");
+  sceneSelect.innerHTML = groups.map(([name, keys]) => `<optgroup label="${name}">${keys.map((key) =>
+    `<option value="${esc(key)}">${esc(key)} · ${esc(sceneNames[key] || key)}</option>`).join("")}</optgroup>`).join("");
+  byId("inventory").textContent = `${records.length} 个本地批次`;
+  sceneSelect.disabled = !cases.size;
+}
+
+function renderHeader(scenario = cases.get(state.scene)) {
+  byId("scene-code").textContent = state.scene;
+  byId("scene-family").textContent = state.scene ? family() : "";
+  byId("breadcrumb").textContent = state.scene ? family() : "本地产物";
+  byId("title").textContent = sceneName() || "实验工作台";
+  byId("context").textContent = caseShape(scenario);
+  document.title = [state.scene, sceneName(), "Kernel Lab"].filter(Boolean).join(" · ");
+  sceneSelect.value = state.scene;
+  for (const button of byId("scenes").querySelectorAll("[data-scene]")) {
+    if (button.dataset.scene === state.scene) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+  for (const tab of tabs) {
+    const active = tab.dataset.tab === state.view;
+    tab.setAttribute("aria-selected", active);
+    tab.tabIndex = active ? 0 : -1;
+  }
+  panel.setAttribute("aria-labelledby", `${state.view}-tab`);
+}
+
+function selectControl(id, label, choices, value) {
+  return `<div class="filter"><label for="${id}">${label}</label><select id="${id}" data-option="${id}">${choices.map(([key, name]) =>
+    `<option value="${esc(key)}"${String(key) === String(value) ? " selected" : ""}>${esc(name)}</option>`).join("")}</select></div>`;
+}
+
+function renderFilters(record, run, config) {
+  const choice = record ? `<div class="filter filter-batch"><span>实验批次</span>
+    <button type="button" id="batch-open" class="button" aria-haspopup="dialog" title="${esc(record.id)}">
+      <span>${esc(runName(record))} · ${esc(runDate(record.id))}</span><span aria-hidden="true">⌄</span>
+    </button></div>` : "";
+  const controls = [];
+  if (config?.formats.length) controls.push(selectControl("format", "输入格式", config.formats.map((value) => [value, dtypeLabel(value)]), config.format));
+  if (config?.variants.length > 1) controls.push(selectControl("variant", config.group?.scenario.sweep ? "形状" : "输入分布",
+    config.variants.map(({ scenario }) => [scenario.id, variantLabel(scenario)]), state.variant));
+  if (config?.modes?.length > 1) controls.push(selectControl("timing", "计时口径", config.modes.map((mode) => [mode, labels[mode]]), config.mode));
+  if (config?.candidates.length) controls.push(selectControl("baseline", "对照基线",
+    [["", "自动匹配"], ...config.candidates.map((row) => [row.name, row.name])], config.baseline));
+  const actions = run?.ncu_metrics?.actions || [];
+  if (state.view === "ncu" && actions.length > 1) controls.push(selectControl("action", "采集对象",
+    actions.map((action, index) => [index, actionName(run, action, index)]), state.action));
+  filters.innerHTML = choice + controls.join("");
+}
+
+function runDetails(run) {
+  const failed = run.status?.state === "failed";
+  const reason = run.status?.error || run.status?.message;
+  const unavailable = run.unreadable || [];
+  byId("run-status").innerHTML = [
+    failed ? `<details class="notice"><summary>批次有失败记录 · 已取得的结果仍可查看</summary><p>${esc(reason || "失败原因见状态文件或候选记录。")}</p></details>` : "",
+    unavailable.length ? `<p class="notice">以下文件解析失败 · ${esc(unavailable.join("、"))}</p>` : "",
+  ].join("");
+  const footer = byId("run-footer");
+  const display = [];
+  const execution = run.execution;
+  if (Number.isFinite(execution?.worker_seconds)) display.push(`Worker ${number(execution.worker_seconds, 2)} s`);
+  footer.innerHTML = `<code>${esc(run.plan.id)}</code>${display.map((value) => `<span>${esc(value)}</span>`).join("")}`;
+  footer.hidden = false;
+  byId("files-open").disabled = !run.files.length;
+}
+
+function renderRun(record, run, focusOption) {
+  viewRequest?.abort();
+  viewRequest = new AbortController();
+  clearCharts();
+  const groups = state.view === "bench"
+    ? (run.bench_metrics || []).filter(({ scenario }) => sceneKey(scenario) === state.scene) : [];
+  const config = groups.length ? benchSelection(groups, state) : null;
+  if (config) {
+    Object.assign(state, {
+      format: config.format, variant: config.group?.scenario.id || "", timing: config.mode || "", baseline: config.baseline || "",
+    });
+  }
+  const endpointCase = run.plan.scenarios.find((scenario) => sceneKey(scenario) === state.scene);
+  renderHeader(config?.group?.scenario || endpointCase);
+  if (state.view === "ncu" && !(run.ncu_metrics?.actions || [])[state.action]) state.action = 0;
+  renderFilters(record, run, config);
+  runDetails(run);
+  saveLocation("replaceState");
+  if (state.view === "ncu") renderNcu(run, state.action);
+  else if (state.view === "iket") renderIket(run, viewRequest.signal);
+  else renderBench(config || {});
+  if (focusOption) byId(focusOption)?.focus();
+}
+
+async function navigate(patch = {}, method = "pushState", reload = false, focusOption) {
+  Object.assign(state, patch);
+  const record = resolveState();
+  saveLocation(method);
+  recordRequest?.abort();
+  const request = new AbortController();
+  recordRequest = request;
+  renderHeader();
+  if (record && !reload && selected?.plan.id === record.id) {
+    renderRun(record, selected, focusOption);
     return;
   }
-  const container = byId(id);
-  const chart = echarts.init(container);
-  chart.setOption({ color: colors, animation: false, ...options });
-  const observer = new ResizeObserver(() => chart.resize());
-  observer.observe(container);
-  chartObservers.set(chart, observer);
-  charts.push(chart);
-}
-function clearCharts() {
-  for (const chart of charts) {
-    chartObservers.get(chart)?.disconnect();
-    chartObservers.delete(chart);
-    chart.dispose();
-  }
-  charts = [];
-}
-
-function clearViews() {
+  viewRequest?.abort();
   clearCharts();
-  closePerfetto();
-  closePerfetto = () => {};
-}
-function empty(label, description) {
-  panel.innerHTML = `<div class="card"><h2>${escape(label)}</h2><p>${escape(description)}</p></div>`;
-}
-
-function drawBench() {
-  const groups = run.bench_metrics;
-  if (!groups?.length)
-    return empty(
-      "本批次没有性能表",
-      "在顶部选择 bench 批次查看 CUDA Events 计时。",
-    );
-  const gemm = run.plan.op === "gemm";
-  const formats = gemm ? [...new Set(groups.map((g) => g.scenario.dtype))] : [];
-  const defaultBase = "同格式最快基线";
-  panel.innerHTML = `<div class="card"><div class="toolbar"><div><h2>场景性能</h2><p class="small">冷缓存样本中位数。有效带宽使用逻辑 I/O 体积。</p></div><div class="bench-controls">${formats.length > 1 ? `<label>输入格式 <select id="bench-format">${formats.map((f) => `<option value="${escape(f)}">${escape(f.toUpperCase())}</option>`).join("")}</select></label>` : ""}<label>对照基线 <select id="baseline"></select></label></div></div><div id="decode-summary"></div><div class="grid">${chartSlot("throughput", "逻辑 TFLOP/s")}${chartSlot("bandwidth", "有效 GB/s")}</div>${chartSlot("speedup", "相对基线加速比")}</div><div id="bench-tables"></div>`;
-  const visibleGroups = () => {
-    const format = byId("bench-format")?.value;
-    return format ? groups.filter((g) => g.scenario.dtype === format) : groups;
-  };
-  const setBaselines = () => {
-    const names = [
-      ...new Set(
-        visibleGroups().flatMap((g) =>
-          g.implementations.filter((x) => x.kind !== "研发").map((x) => x.name),
-        ),
-      ),
-    ];
-    byId("baseline").replaceChildren(
-      ...[defaultBase, ...names].map((name) => new Option(name)),
-    );
-  };
-  const selectedBaseline = (group) => {
-    const selected = byId("baseline").value;
-    if (selected !== defaultBase) return selected;
-    const baselines = group.implementations.filter(
-      (x) => !["研发", "对照实现"].includes(x.kind),
-    );
-    const native = gemm
-      ? baselines.filter((x) => x.dtype === group.scenario.dtype)
-      : baselines;
-    return (native.length ? native : baselines).reduce(
-      (best, x) => (!best || x.median_us < best.median_us ? x : best),
-      null,
-    )?.name;
-  };
-  const policy = {
-    prepacked: "预补齐 · 计时外",
-    compact: "紧凑 K",
-    tma_oob: "紧凑 K · TMA 越界补零",
-    online_activation_pad: "在线补齐激活 · 计时内",
-    split_k: "Split-K · FP32 归约计时内",
-  };
-  const paint = () => {
-    clearCharts();
-    const groups = visibleGroups();
-    byId("decode-summary").innerHTML = groups
-      .filter((g) => /^G[126]_/.test(g.scenario.id))
-      .map((g) => {
-        const row = g.implementations.find((x) => x.kind === "研发");
-        if (!row) return "";
-        const name = g.scenario.id.split("_")[0];
-        return `<div class="decode-kpi"><b>${name} · ${escape(row.name)}</b><strong>${fmt(row.median_us, 3)} µs</strong><span>${fmt(row.effective_gbps, 1)} GB/s 有效带宽</span></div>`;
-      })
-      .join("");
-    const scenarios = groups.map((g) => g.scenario.id.split("_")[0]);
-    const impls = [
-      ...new Set(groups.flatMap((g) => g.implementations.map((x) => x.name))),
-    ];
-    function graph(id, unit, value) {
-      drawChart(id, {
-        tooltip: {
-          trigger: "axis",
-          valueFormatter: (v) => fmt(v, 3) + " " + unit,
-        },
-        legend: { bottom: 0, type: "scroll" },
-        grid: { left: 60, right: 18, bottom: 62, top: 30 },
-        xAxis: { type: "category", data: scenarios },
-        yAxis: { type: "value", name: unit },
-        series: impls.map((name) => ({
-          name,
-          type: "bar",
-          data: groups.map(
-            (g) =>
-              value(
-                g.implementations.find((row) => row.name === name),
-                g,
-              ) ?? null,
-          ),
-        })),
-      });
-    }
-    graph("throughput", "TFLOP/s", (row) => row?.tflops);
-    graph("bandwidth", "GB/s", (row) => row?.effective_gbps);
-    graph(
-      "speedup",
-      "×",
-      (row, group) => row?.speedups?.[selectedBaseline(group)],
-    );
-    byId("bench-tables").innerHTML = groups
-      .map((g) => {
-        const s = g.scenario;
-        const shape = s.M
-          ? `M ${s.M} · N ${s.N} · K ${s.K}`
-          : `B ${s.B} · Q ${s.S_q} · KV ${s.S_kv} · heads ${s.H_q}/${s.H_kv} · D ${s.D_qk}`;
-        const baseline = selectedBaseline(g);
-        const decode = /^G[126]_/.test(s.id);
-        return `<div class="card ${decode ? "decode-results" : ""}"><h2>${escape(s.id)}</h2><p>${shape}${s.dtype ? " · " + escape(s.dtype.toUpperCase()) : ""}${baseline ? " · 基线 " + escape(baseline) : ""}</p>${table(
-          [
-            "实现",
-            "类型 / 精度",
-            "中位数 µs",
-            "范围 µs",
-            "TFLOP/s",
-            ...(gemm ? ["Dense FP4 峰值占比"] : []),
-            "有效 GB/s",
-            "倍率",
-            "最大绝对误差",
-            ...(!gemm ? ["相对 L2 误差"] : []),
-            "物理 M / K",
-            "输入布局 / 计时范围",
-          ],
-          g.implementations.map((r) => [
-            r.name,
-            r.kind + " / " + r.dtype,
-            fmt(r.median_us, 3),
-            fmt(r.min_us, 3) + "–" + fmt(r.max_us, 3),
-            fmt(r.tflops),
-            ...(gemm ? [Number.isFinite(r.dense_fp4_peak_pct) ? fmt(r.dense_fp4_peak_pct, 1) + "%" : "—"] : []),
-            fmt(r.effective_gbps),
-            fmt(r.speedups?.[baseline], 3),
-            fmtError(r.max_abs_error),
-            ...(!gemm ? [fmtError(r.relative_l2_error)] : []),
-            fmt(r.m_storage, 0) + " / " + fmt(r.k_storage, 0),
-            r.split_k > 1 ? r.split_k + " 路 " + policy.split_k :
-              policy[r.input_policy] || (r.k_storage > s.K ? policy.prepacked : "—"),
-          ]),
-        )}${g.skipped.map((x) => `<p class="small">${escape(x.name)} · ${escape(x.reason)}</p>`).join("")}</div>`;
-      })
-      .join("");
-  };
-  byId("baseline").onchange = paint;
-  if (byId("bench-format"))
-    byId("bench-format").onchange = () => {
-      setBaselines();
-      paint();
-    };
-  setBaselines();
-  paint();
-}
-
-function attachTrace(frame, status) {
-  const url = file("iket.pftrace");
-  const controller = new AbortController();
-  let ended = false;
-  let interval, deadline;
-  const cleanup = () => {
-    clearInterval(interval);
-    clearTimeout(deadline);
-    window.removeEventListener("message", onMessage);
-  };
-  const onMessage = async (event) => {
-    if (
-      event.origin !== perfettoOrigin ||
-      event.source !== frame.contentWindow ||
-      event.data !== "PONG"
-    )
-      return;
-    cleanup();
-    try {
-      const response = await fetch(url, { signal: controller.signal });
-      if (!response.ok) throw new Error("本地轨迹下载失败");
-      const stream = response.body;
-      if (!stream) throw new Error("浏览器未提供轨迹文件流");
-      if (ended) return;
-      const bytesTotal = Number(response.headers.get("content-length")) || 0;
-      frame.contentWindow.postMessage(
-        { perfetto: { stream, bytesTotal, title: "B200 " + run.plan.id } },
-        perfettoOrigin,
-        [stream],
-      );
-      status.textContent = "已将轨迹交给 Perfetto";
-    } catch (error) {
-      if (!ended) status.textContent = error.message;
-    }
-  };
-  window.addEventListener("message", onMessage);
-  interval = setInterval(
-    () => frame.contentWindow?.postMessage("PING", perfettoOrigin),
-    200,
-  );
-  deadline = setTimeout(() => {
-    cleanup();
-    status.textContent = "Perfetto 响应超时，可重试或下载轨迹。";
-  }, 45000);
-  frame.src = perfettoOrigin + "/#!/?mode=embedded";
-  return () => {
-    ended = true;
-    cleanup();
-    controller.abort();
-  };
-}
-
-function drawIket() {
-  const data = run.iket_stats;
-  if (!data)
-    return empty(
-      "本批次没有 IKET 统计",
-      "选择 profile 批次，或运行本地 analyze 生成阶段统计。",
-    );
-  const rows = data.phases;
-  panel.innerHTML = `<div class="kpis">${card(
-    "记录区间",
-    fmt(
-      rows.reduce((n, t) => n + t.count, 0),
-      0,
-    ),
-  )}${card("同步等待占比", fmt(data.wait_share_pct) + "%")}${card("轨道覆盖时间", fmt(data.observed_track_ns / 1000, 3) + " µs")}</div><div class="card"><h2>阶段耗时分布</h2><p>${escape(data.denominator)} 阶段占比分母为所有阶段区间的时长之和。</p>${chartSlot("phases", "IKET 各阶段时长分布")}${table(
-    ["阶段", "区间数", "中位数 ns", "P95 ns", "最长 ns", "累计 µs", "阶段占比"],
-    rows.map((r) => [
-      r.name,
-      r.count,
-      fmt(r.median_ns),
-      fmt(r.p95_ns),
-      fmt(r.max_ns),
-      fmt(r.sum_ns / 1000, 3),
-      fmt(r.share_pct) + "%",
-    ]),
-  )}</div><div class="card"><div class="toolbar"><div><h2>Perfetto 时间线</h2><p id="trace-status">正在连接官方查看器</p></div><div><button id="trace-retry">重新加载</button> <a href="${file("iket.pftrace")}">下载轨迹</a></div></div><iframe id="perfetto" class="trace" title="Perfetto 官方轨迹查看器"></iframe></div>`;
-  drawChart("phases", {
-    tooltip: { trigger: "axis" },
-    legend: { bottom: 0 },
-    grid: { left: 130, right: 22, top: 28, bottom: 45 },
-    xAxis: { type: "value", name: "ns" },
-    yAxis: { type: "category", data: rows.map((r) => r.name), inverse: true },
-    series: [
-      ["中位数", "median_ns"],
-      ["P95", "p95_ns"],
-      ["最长", "max_ns"],
-    ].map(([name, key]) => ({
-      name,
-      type: "bar",
-      data: rows.map((r) => r[key]),
-    })),
-  });
-  function open() {
-    closePerfetto();
-    byId("trace-status").textContent = "正在连接官方查看器";
-    const old = byId("perfetto");
-    const frame = old.cloneNode(false);
-    frame.removeAttribute("src");
-    old.replaceWith(frame);
-    closePerfetto = attachTrace(frame, byId("trace-status"));
+  selected = null;
+  byId("run-status").replaceChildren();
+  byId("run-footer").hidden = true;
+  byId("files-open").disabled = true;
+  renderFilters(record);
+  if (!record) {
+    panel.innerHTML = !cases.size ? empty("还没有本地实验批次", "用 run.py bench 或 run.py profile 生成批次后刷新。")
+      : empty(`本场景没有${viewNames[state.view]}产物`, "查看同一场景的其他视图，或在实验完成后刷新。", state.view === "bench" ? "" : backToBench);
+    return;
   }
-  byId("trace-retry").onclick = open;
-  open();
-}
-
-function drawNcu() {
-  const parsed = run.ncu_metrics;
-  if (!parsed?.actions.length)
-    return empty(
-      "本批次没有 NCU 指标",
-      "选择已有 ncu_metrics.json 的 profile 批次。",
-    );
-  const caseInfo = run.plan.scenarios[0];
-  const layout = run.kernel_layout;
-  const dimensions = layout?.k_storage
-    ? `<p class="small">逻辑 K ${fmt(caseInfo.K, 0)} · 物理 K ${fmt(layout.k_storage, 0)}${layout.scale_k_storage ? " · 缩放布局覆盖 K " + fmt(layout.scale_k_storage, 0) : ""}${layout.split_k > 1 ? " · Split-K " + fmt(layout.split_k, 0) + " 路" : ""}${Number.isFinite(layout.acc_stages) ? " · ACC " + fmt(layout.acc_stages, 0) : ""}</p>`
-    : "";
-  panel.innerHTML = `<div class="card toolbar"><div><h2>启动选择</h2>${dimensions}</div><label>内核 <select id="launch">${parsed.actions.map((action, i) => `<option value="${i}">${escape(action.stage || "启动 " + (i + 1))}</option>`).join("")}</select></label></div><div id="launch-data"></div>`;
-  const paint = () => {
-    clearCharts();
-    const {
-      kernel,
-      counters: c,
-      stalls,
-      roofline: r,
-    } = parsed.actions[Number(byId("launch").value)];
-    const pct = (value) =>
-      Number.isFinite(value)
-        ? fmt(value) + "%" + (value < 0 || value > 100 ? " · 范围异常" : "")
-        : "—";
-    const size = (value) =>
-      Number.isFinite(value) ? fmt(value / 1024, 2) + " KiB" : "—";
-    const time = Number.isFinite(c.duration_ns)
-      ? fmt(c.duration_ns / 1000, 3) + " µs"
-      : "—";
-    byId("launch-data").innerHTML =
-      `<div class="kpis">${card("NCU 内核时间", time)}${card("DRAM 读取", size(c.read_bytes))}${card("DRAM 写入", size(c.write_bytes))}${card("实际占用率", pct(c.occupancy))}${card("实测 DRAM 带宽", Number.isFinite(c.dram_gbps) ? fmt(c.dram_gbps, 1) + " GB/s" : "—")}</div><div class="grid"><div class="card"><h2>计算与访存 SOL</h2>${chartSlot("sol", "计算与访存 SOL 百分比")}${table(
-        ["指标", "实测值"],
-        [
-          ["计算 SOL", pct(c.compute_sol)],
-          ["访存 SOL", pct(c.memory_sol)],
-          ["DRAM SOL", pct(c.dram_sol)],
-          ["L2 扇区命中率", pct(c.l2_hit)],
-        ],
-      )}</div><div class="card"><h2>Warp 等待原因</h2><p class="small">各计数器使用活跃 warp 为分母。显示采集到的最高值。</p>${chartSlot("stalls", "Warp 等待原因百分比")}</div></div><div class="grid"><div class="card"><h2>DRAM Roofline</h2><p class="small">以逻辑计算量、DRAM 读写和 NCU 内核时间换算。${r?.tensor_peak_source ? " 上限采用 " + escape(r.tensor_peak_source) + "。" : ""}</p>${r ? chartSlot("roof", "算术强度及实测算力") : "<p>本次采集缺少可用于计算的流量与时间。</p>"}${r ? table(["FLOP/byte", "TFLOP/s", "DRAM 峰值 GB/s", "Tensor 峰值 TFLOP/s", ...(Number.isFinite(r.dense_fp4_peak_pct) ? ["峰值占比"] : [])], [[fmt(r.intensity, 3), fmt(r.tflops, 3), fmt(r.dram_peak_gbps), fmt(r.tensor_peak_tflops), ...(Number.isFinite(r.dense_fp4_peak_pct) ? [fmt(r.dense_fp4_peak_pct, 1) + "%"] : [])]]) : ""}</div><div class="card"><h2>资源明细</h2>${table(
-        ["资源", "实测值"],
-        [
-          ["寄存器 / 线程", fmt(c.registers_per_thread, 0)],
-          ["共享内存 / CTA", size(c.shared_bytes_per_cta)],
-          ["线程 / CTA", fmt(c.threads_per_cta, 0)],
-          ["CTA 数", fmt(c.cta_count, 0)],
-          ["实际 warp 占用率", pct(c.occupancy)],
-          ["全卡平均 SM 活跃周期", pct(c.sm_active)],
-          ["Tensor 管线活跃度", pct(c.tensor_active)],
-        ],
-      )}<details><summary>原始内核名称</summary><pre>${escape(kernel)}</pre></details></div></div>`;
-    drawChart("sol", {
-      tooltip: {},
-      grid: { left: 50, right: 18, bottom: 35, top: 28 },
-      xAxis: { type: "category", data: ["计算", "访存", "DRAM"] },
-      yAxis: { type: "value", name: "%", max: 100 },
-      series: [
-        {
-          type: "bar",
-          data: [c.compute_sol, c.memory_sol, c.dram_sol].map((v) =>
-            v >= 0 && v <= 100 ? v : null,
-          ),
-        },
-      ],
-    });
-    const top = stalls.slice(0, 6);
-    drawChart("stalls", {
-      tooltip: {},
-      grid: { left: 138, right: 25, bottom: 32, top: 24 },
-      xAxis: { type: "value", name: "%" },
-      yAxis: { type: "category", data: top.map((s) => s.name), inverse: true },
-      series: [{ type: "bar", data: top.map((s) => s.value) }],
-    });
-    if (r) {
-      const lo = r.intensity / 16,
-        hi = r.intensity * 16,
-        bw = r.dram_peak_gbps / 1000;
-      const ridge = bw && r.tensor_peak_tflops ? r.tensor_peak_tflops / bw : 0;
-      const xs = [
-        Math.min(lo, ridge || lo),
-        r.intensity,
-        Math.max(hi, ridge || hi),
-      ];
-      if (ridge) xs.push(ridge);
-      xs.sort((a, b) => a - b);
-      const lines = bw
-        ? [
-            {
-              name: r.tensor_peak_tflops ? "DRAM / Tensor 上限" : "DRAM 上限",
-              type: "line",
-              showSymbol: false,
-              data: xs.map((x) => [
-                x,
-                Math.min(x * bw, r.tensor_peak_tflops || Infinity),
-              ]),
-            },
-          ]
-        : [];
-      drawChart("roof", {
-        tooltip: { trigger: "item" },
-        legend: { bottom: 0 },
-        grid: { left: 67, right: 55, bottom: 66, top: 32 },
-        xAxis: {
-          type: "log",
-          name: "FLOP/byte",
-          nameLocation: "middle",
-          nameGap: 29,
-        },
-        yAxis: { type: "log", name: "TFLOP/s" },
-        series: [
-          ...lines,
-          {
-            name: "实测内核",
-            type: "scatter",
-            symbolSize: 11,
-            data: [[r.intensity, r.tflops]],
-          },
-        ],
-      });
-    }
-  };
-  byId("launch").onchange = paint;
-  paint();
-}
-
-function draw() {
-  clearViews();
-  tabs.forEach((btn) => {
-    btn.setAttribute("aria-selected", String(btn.dataset.tab === tab));
-    btn.tabIndex = btn.dataset.tab === tab ? 0 : -1;
-  });
-  if (!run) return;
-  panel.setAttribute("aria-labelledby", tab + "-tab");
-  if (run.status?.state === "failed")
-    return empty("批次执行失败", run.status.error);
-  ({ bench: drawBench, iket: drawIket, ncu: drawNcu })[tab]();
-}
-
-async function fetchJson(url) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error("读取产物失败 " + response.status);
-  return response.json();
-}
-async function selectRun(id, initialTab) {
-  const now = ++request;
+  panel.innerHTML = '<p class="empty" role="status">正在读取实验批次…</p>';
   try {
-    const next = await fetchJson("/api/runs/" + encodeURIComponent(id));
-    if (now !== request) return;
-    run = next;
-    tab =
-      initialTab ||
-      (run.plan.command === "bench"
-        ? "bench"
-        : run.iket_stats
-          ? "iket"
-          : "ncu");
-    byId("title").textContent =
-      (run.plan.op === "gemm" ? "GEMM" : "Attention") + " · " + run.plan.kernel;
-    byId("context").textContent =
-      run.plan.scenarios.map((s) => s.id.split("_")[0]).join(" / ") +
-      " · NVIDIA B200 · " +
-      run.plan.command;
-    byId("files").innerHTML = run.files
-      .map((name) => `<a href="${file(name)}">${escape(name)}</a>`)
-      .join("");
-    draw();
-    history.replaceState(null, "", "#" + encodeURIComponent(id));
+    const run = await getJSON(`/api/runs/${encodeURIComponent(record.id)}`, request.signal);
+    if (request.signal.aborted) return;
+    selected = run;
+    renderRun(record, run);
   } catch (error) {
-    if (now === request) empty("无法读取实验", error.message);
+    if (!request.signal.aborted) panel.innerHTML = empty("无法读取实验批次", error.message);
   }
 }
 
-tabs.forEach((btn, i) => {
-  btn.onclick = () => {
-    tab = btn.dataset.tab;
-    draw();
-  };
-  btn.onkeydown = (event) => {
-    const step =
-      event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-    if (!step) return;
+async function refresh() {
+  listRequest?.abort();
+  const request = new AbortController();
+  listRequest = request;
+  byId("refresh").disabled = true;
+  try {
+    records = (await getJSON("/api/runs", request.signal)).map((record) => ({
+      ...record, keys: new Set(record.cases.map(sceneKey)),
+    }));
+    cases = new Map();
+    for (const record of records) for (const scenario of record.cases) {
+      const key = sceneKey(scenario);
+      if (!cases.has(key)) cases.set(key, scenario);
+    }
+    renderNavigation();
+    await navigate({}, "replaceState", true);
+  } catch (error) {
+    if (!request.signal.aborted) panel.innerHTML = empty("无法索引本地产物", error.message);
+  } finally {
+    if (!request.signal.aborted) byId("refresh").disabled = false;
+  }
+}
+
+function renderBatchList() {
+  const query = batchSearch.value.trim().toLowerCase();
+  const options = scenePool().filter((record) =>
+    `${record.id} ${runName(record)} ${runDate(record.id)}`.toLowerCase().includes(query));
+  byId("batch-list").innerHTML = options.length ? options.map((record) =>
+    `<button type="button" class="batch-item" data-run="${esc(record.id)}" aria-current="${record.id === state.run}">
+      <span><strong>${esc(runName(record))} · ${esc(runDate(record.id))}</strong><small>${esc(record.id)}</small></span>
+      <span class="batch-state ${esc(record.state)}">${phases[record.state] || "未知"}</span>
+    </button>`).join("") : empty("没有匹配的批次", "可按算子名、日期或批次 ID 搜索。");
+}
+
+const resetComparison = { format: "", variant: "", timing: "", baseline: "", action: 0 };
+function changeScene(scene) {
+  if (scene !== state.scene) navigate({ scene, run: "", ...resetComparison });
+}
+function changeView(view) {
+  if (view !== state.view) navigate({ view, run: "", action: 0 });
+}
+byId("scenes").onclick = (event) => {
+  const button = event.target.closest("[data-scene]");
+  if (button) changeScene(button.dataset.scene);
+};
+sceneSelect.onchange = () => changeScene(sceneSelect.value);
+for (const [index, tab] of tabs.entries()) {
+  tab.onclick = () => changeView(tab.dataset.tab);
+  tab.onkeydown = (event) => {
+    const indexes = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: tabs.length - 1 };
+    if (!Object.hasOwn(indexes, event.key)) return;
     event.preventDefault();
-    const next = tabs[(i + step + tabs.length) % tabs.length];
+    const next = tabs[(indexes[event.key] + tabs.length) % tabs.length];
     next.focus();
-    next.click();
+    changeView(next.dataset.tab);
   };
+}
+panel.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-view]");
+  if (button) changeView(button.dataset.view);
 });
-runControl.onchange = () => selectRun(runControl.value);
-(async () => {
-  try {
-    const list = await fetchJson("/api/runs");
-    for (const r of list)
-      runControl.add(
-        new Option(
-          `${r.id} · ${r.command}${r.state === "failed" ? " · 失败" : ""}`,
-          r.id,
-        ),
-      );
-    const id = decodeURIComponent(location.hash.slice(1));
-    const first =
-      list.find((r) => r.id === id) ||
-      list.find((r) => r.state === "passed") ||
-      list[0];
-    if (!first) {
-      byId("context").textContent = "等待实验产物";
-      return empty("尚无本地实验", "运行 bench 或 profile 后即可选择批次。");
-    }
-    runControl.value = first.id;
-    await selectRun(first.id);
-  } catch (error) {
-    empty("无法读取批次", error.message);
-  }
-})();
+filters.onclick = (event) => {
+  if (!event.target.closest("#batch-open")) return;
+  byId("batch-scope").textContent = `${state.scene} · ${sceneName()} · ${viewNames[state.view]}`;
+  batchSearch.value = "";
+  renderBatchList();
+  batchDialog.showModal();
+  batchSearch.focus();
+};
+filters.onchange = ({ target }) => {
+  const key = target.dataset.option;
+  if (key) navigate({ [key]: key === "action" ? Number(target.value) : target.value }, "replaceState", false, key);
+};
+batchSearch.oninput = renderBatchList;
+byId("batch-list").onclick = (event) => {
+  const item = event.target.closest("[data-run]");
+  if (!item) return;
+  batchDialog.close();
+  if (item.dataset.run !== state.run) navigate({ run: item.dataset.run, action: 0 });
+  byId("batch-open")?.focus();
+};
+byId("files-open").onclick = () => {
+  if (!selected) return;
+  const id = selected.plan.id;
+  byId("files-run").textContent = id;
+  byId("files").innerHTML = selected.files.map((name) =>
+    `<a class="file-item" download href="${fileUrl(id, name)}"><code>${esc(name)}</code><span>下载 ↓</span></a>`).join("");
+  filesDialog.showModal();
+};
+byId("refresh").onclick = refresh;
+window.addEventListener("popstate", () => {
+  state = fromLocation();
+  navigate({}, "replaceState");
+});
+refresh();
