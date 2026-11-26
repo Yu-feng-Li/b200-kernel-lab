@@ -52,6 +52,7 @@ def scenarios(op, selector):
                 return matches
     matches = [
         case for case in cases if selector in (case["id"], case.get("selector", case["id"].split("_", 1)[0]))
+        or selector in case.get("aliases", ())
     ]
     if len(matches) != 1:
         raise ValueError(

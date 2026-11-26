@@ -55,6 +55,7 @@ out_dtype = "bf16"
 
 [[scenario]]
 id = "G7_moe_grouped_decode"
+measurement_revision = 1
 M = 416
 N = 5120
 K = 2304

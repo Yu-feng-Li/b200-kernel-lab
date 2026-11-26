@@ -30,6 +30,11 @@ operation = "attention"
 
 [[scenario]]
 id = "A3_dsv41_csa2_decode_topk512"
+selector = "A3"
+aliases = ["A3_v2"]
+# v2 records an explicit timing mode and compares the isolated, preselected KV workload.
+# Keep the archived ID so existing CLI commands and dashboard lookups still match.
+measurement_revision = 2
 B = 64
 H_q = 64
 H_kv = 1
@@ -57,3 +62,80 @@ kv_dtype = "mxfp4"
 causal = false
 operation = "index_scores"
 score_reduction = "weighted_relu"
+
+[[scenario]]
+id = "A1_long_prefill"
+selector = "A1_long"
+B = 2
+H_q = 32
+H_kv = 8
+S_q = 4096
+S_kv = 4096
+D_qk = 128
+D_v = 128
+q_dtype = "mxfp4"
+kv_dtype = "mxfp4"
+v_scale_axis = "token"
+causal = true
+operation = "attention"
+
+[[scenario]]
+id = "A4_long_indexer"
+selector = "A4_long"
+B = 8
+H_q = 32
+H_kv = 1
+S_q = 1
+S_kv = 65536
+D_qk = 128
+D_v = 128
+q_dtype = "fp8"
+kv_dtype = "mxfp4"
+causal = false
+operation = "index_scores"
+score_reduction = "weighted_relu"
+
+[[sweep]]
+id = "A3_sweep"
+base = "A3"
+B = [1, 8, 32, 64]
+S_kv = [512, 2048, 4096]
+
+[[scenario]]
+id = "A4_to_A3_sparse_decode"
+selector = "A4_to_A3"
+measurement_revision = 1
+B = 8
+H_q = 64
+H_kv = 1
+S_q = 1
+S_kv = 65536
+D_qk = 512
+D_v = 512
+top_k = 512
+index_heads = 32
+index_dim = 128
+q_dtype = "fp8"
+kv_dtype = "mxfp4"
+causal = false
+operation = "sparse_decode"
+
+[[scenario]]
+id = "A3_projected_decode_layer"
+selector = "A3_layer"
+measurement_revision = 1
+B = 4
+H_q = 64
+H_kv = 1
+S_q = 1
+S_kv = 4096
+D_qk = 512
+D_v = 512
+top_k = 512
+index_heads = 32
+index_dim = 128
+hidden = 512
+q_dtype = "fp8"
+kv_dtype = "mxfp4"
+causal = false
+operation = "decode_layer"
