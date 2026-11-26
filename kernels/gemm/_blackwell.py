@@ -118,6 +118,15 @@ Constraints:
 """
 
 
+def tma_cache_hint(priority):
+    if priority is None:
+        return None
+    return cute.arch.inline_ptx(
+        f"createpolicy.fractional.L2::evict_{priority}.b64 {{$w0}}, {{$r0}};",
+        write_only_types=[cutlass.Int64], read_only_args=[cutlass.Float32(1.0)],
+    )
+
+
 class Sm100BlockScaledPersistentDenseGemmKernel:
     """This class implements batched matrix multiplication (C = A x SFA x B x SFB) with support for various data types
     and architectural features specific to Blackwell GPUs with persistent tile scheduling and warp specialization.
@@ -168,6 +177,12 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
         split_k: int = 1,
         split_output_m: int = 0,
         early_acc_release: bool = False,
+        mainloop_k_instructions: int = 4,
+        swizzle_size: int = 1,
+        raster_along_m: bool = True,
+        load_cache_policy: tuple = (None, None, None, None),
+        ab_stage_limit: int = 0,
+        dynamic_schedule: bool = False,
     ):
         """Initializes the configuration for a Blackwell dense GEMM kernel.
 
@@ -194,6 +209,12 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
         self.split_k = split_k
         self.split_output_m = split_output_m
         self.early_acc_release = early_acc_release
+        self.mainloop_k_instructions = mainloop_k_instructions
+        self.swizzle_size = swizzle_size
+        self.raster_along_m = raster_along_m
+        self.load_cache_policy = load_cache_policy
+        self.ab_stage_limit = ab_stage_limit
+        self.dynamic_schedule = dynamic_schedule
         self.use_2cta_instrs = mma_tiler_mn[0] == 256
         self.cluster_shape_mn = cluster_shape_mn
         # K dimension is deferred in _setup_attributes
@@ -213,10 +234,13 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
         )
         self.mma_warp_id = 4
         self.tma_warp_id = 5
+        self.scheduler_warp_id = 6
         self.threads_per_warp = 32
         self.threads_per_cta = self.threads_per_warp * len(
             (self.mma_warp_id, self.tma_warp_id, *self.epilog_warp_id)
         )
+        if dynamic_schedule:
+            self.threads_per_cta += self.threads_per_warp
         # Set barrier id for epilogue sync and tmem ptr sync
         self.epilog_sync_barrier = pipeline.NamedBarrier(
             barrier_id=1,
@@ -278,7 +302,7 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
 
         # Compute mma/cluster/tile shapes
         mma_inst_shape_k = cute.size(tiled_mma.shape_mnk, mode=[2])
-        mma_inst_tile_k = 4
+        mma_inst_tile_k = self.mainloop_k_instructions
         self.mma_tiler = (
             self.mma_inst_shape_mn[0],
             self.mma_inst_shape_mn[1],
@@ -341,6 +365,8 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
             self.smem_capacity,
             self.occupancy,
         )
+        if self.ab_stage_limit:
+            self.num_ab_stage = min(self.num_ab_stage, self.ab_stage_limit)
 
         # Compute A/B/SFA/SFB/C shared memory layout
         self.a_smem_layout_staged = sm100_utils.make_smem_layout_a(
@@ -644,6 +670,10 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
             acc_empty_mbar_ptr: cute.struct.MemRange[cutlass.Int64, self.num_acc_stage]
             tmem_dealloc_mbar: cutlass.Int64
             tmem_holding_buf: cutlass.Int32
+            clc_barrier: cute.struct.MemRange[cutlass.Int64, 2 if self.dynamic_schedule else 0]
+            clc_response: cute.struct.Align[
+                cute.struct.MemRange[cutlass.Int32, 4 if self.dynamic_schedule else 0], 16,
+            ]
             # (EPI_TILE_M, EPI_TILE_N, STAGE)
             sC: cute.struct.Align[
                 cute.struct.MemRange[
@@ -740,7 +770,7 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
         sfb_smem_layout_staged: cute.Layout,
         c_smem_layout_staged: Union[cute.Layout, cute.ComposedLayout],
         epi_tile: cute.Tile,
-        tile_sched_params: utils.PersistentTileSchedulerParams,
+        tile_sched_params,
         epilogue_op: cutlass.Constexpr,
     ):
         """
@@ -785,6 +815,28 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
         #
         smem = utils.SmemAllocator()
         storage = smem.allocate(self.shared_storage)
+
+        if cutlass.const_expr(self.dynamic_schedule):
+            cluster_size = self.cluster_shape_mn[0] * self.cluster_shape_mn[1]
+            readers = self.threads_per_warp * (1 + self.scheduler_warp_id * cluster_size)
+            clc = pipeline.PipelineClcFetchAsync.create(
+                barrier_storage=storage.clc_barrier.data_ptr(),
+                num_stages=1,
+                producer_group=pipeline.CooperativeGroup(pipeline.Agent.Thread),
+                consumer_group=pipeline.CooperativeGroup(pipeline.Agent.Thread, readers),
+                tx_count=16,
+                cta_layout_vmnk=cluster_layout_vmnk,
+                defer_sync=True,
+            )
+            tile_sched = utils.ClcDynamicPersistentTileScheduler.create(
+                tile_sched_params, cute.arch.block_idx(), cute.arch.grid_dim(),
+                storage.clc_response.data_ptr(),
+            )
+            schedule_read = pipeline.make_pipeline_state(pipeline.PipelineUserType.Consumer, 1)
+        else:
+            tile_sched = utils.StaticPersistentTileScheduler.create(
+                tile_sched_params, cute.arch.block_idx(), cute.arch.grid_dim()
+            )
 
         # Initialize mainloop ab_pipeline (barrier) and states
         ab_pipeline_producer_group = pipeline.CooperativeGroup(pipeline.Agent.Thread)
@@ -1013,6 +1065,20 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
         #
         pipeline_init_wait(cluster_shape_mn=self.cluster_shape_mn)
 
+        if cutlass.const_expr(self.dynamic_schedule):
+            if warp_idx == self.scheduler_warp_id and cta_rank_in_cluster == 0:
+                schedule_write = pipeline.make_pipeline_state(pipeline.PipelineUserType.Producer, 1)
+                work_tile = tile_sched.initial_work_tile_info()
+                while work_tile.is_valid_tile:
+                    clc.producer_acquire(schedule_write)
+                    tile_sched.advance_to_next_work(clc.producer_get_barrier(schedule_write))
+                    schedule_write.advance()
+                    clc.consumer_wait(schedule_read)
+                    work_tile = tile_sched.get_current_work()
+                    clc.consumer_release(schedule_read)
+                    schedule_read.advance()
+                clc.producer_tail(schedule_write)
+
         #
         # Specialized TMA load warp
         #
@@ -1020,11 +1086,11 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
             #
             # Persistent tile scheduling loop
             #
-            tile_sched = utils.StaticPersistentTileScheduler.create(
-                tile_sched_params, cute.arch.block_idx(), cute.arch.grid_dim()
-            )
             work_tile = tile_sched.initial_work_tile_info()
-
+            a_hint = tma_cache_hint(self.load_cache_policy[0])
+            b_hint = tma_cache_hint(self.load_cache_policy[1])
+            sfa_hint = tma_cache_hint(self.load_cache_policy[2])
+            sfb_hint = tma_cache_hint(self.load_cache_policy[3])
             ab_producer_state = pipeline.make_pipeline_state(
                 pipeline.PipelineUserType.Producer, self.num_ab_stage
             )
@@ -1093,6 +1159,7 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
                         tAsA[(None, ab_producer_state.index)],
                         tma_bar_ptr=ab_pipeline.producer_get_barrier(ab_producer_state),
                         mcast_mask=a_full_mcast_mask,
+                        cache_policy=a_hint,
                     )
                     cute.copy(
                         tma_atom_b,
@@ -1100,6 +1167,7 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
                         tBsB[(None, ab_producer_state.index)],
                         tma_bar_ptr=ab_pipeline.producer_get_barrier(ab_producer_state),
                         mcast_mask=b_full_mcast_mask,
+                        cache_policy=b_hint,
                     )
                     cute.copy(
                         tma_atom_sfa,
@@ -1107,6 +1175,7 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
                         tAsSFA[(None, ab_producer_state.index)],
                         tma_bar_ptr=ab_pipeline.producer_get_barrier(ab_producer_state),
                         mcast_mask=sfa_full_mcast_mask,
+                        cache_policy=sfa_hint,
                     )
                     cute.copy(
                         tma_atom_sfb,
@@ -1114,6 +1183,7 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
                         tBsSFB[(None, ab_producer_state.index)],
                         tma_bar_ptr=ab_pipeline.producer_get_barrier(ab_producer_state),
                         mcast_mask=sfb_full_mcast_mask,
+                        cache_policy=sfb_hint,
                     )
 
                     iket.range_pop()
@@ -1128,8 +1198,14 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
                 #
                 # Advance to next tile
                 #
-                tile_sched.advance_to_next_work()
-                work_tile = tile_sched.get_current_work()
+                if cutlass.const_expr(self.dynamic_schedule):
+                    clc.consumer_wait(schedule_read)
+                    work_tile = tile_sched.get_current_work()
+                    clc.consumer_release(schedule_read)
+                    schedule_read.advance()
+                else:
+                    tile_sched.advance_to_next_work()
+                    work_tile = tile_sched.get_current_work()
 
             #
             # Wait A/B buffer empty
@@ -1197,11 +1273,7 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
             #
             # Persistent tile scheduling loop
             #
-            tile_sched = utils.StaticPersistentTileScheduler.create(
-                tile_sched_params, cute.arch.block_idx(), cute.arch.grid_dim()
-            )
             work_tile = tile_sched.initial_work_tile_info()
-
             ab_consumer_state = pipeline.make_pipeline_state(
                 pipeline.PipelineUserType.Consumer, self.num_ab_stage
             )
@@ -1370,8 +1442,14 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
                 #
                 # Advance to next tile
                 #
-                tile_sched.advance_to_next_work()
-                work_tile = tile_sched.get_current_work()
+                if cutlass.const_expr(self.dynamic_schedule):
+                    clc.consumer_wait(schedule_read)
+                    work_tile = tile_sched.get_current_work()
+                    clc.consumer_release(schedule_read)
+                    schedule_read.advance()
+                else:
+                    tile_sched.advance_to_next_work()
+                    work_tile = tile_sched.get_current_work()
 
             #
             # Wait for accumulator buffer empty
@@ -1425,11 +1503,7 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
             #
             # Persistent tile scheduling loop
             #
-            tile_sched = utils.StaticPersistentTileScheduler.create(
-                tile_sched_params, cute.arch.block_idx(), cute.arch.grid_dim()
-            )
             work_tile = tile_sched.initial_work_tile_info()
-
             acc_consumer_state = pipeline.make_pipeline_state(
                 pipeline.PipelineUserType.Consumer, self.num_acc_stage
             )
@@ -1443,6 +1517,8 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
                 num_stages=self.num_c_stage,
                 producer_group=c_producer_group,
             )
+            if cutlass.const_expr(self.dynamic_schedule):
+                completed_tiles = cutlass.Int32(0)
 
             while work_tile.is_valid_tile:
                 # Get tile coord from tile scheduler
@@ -1493,7 +1569,10 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
                 # Store accumulator to global memory in subtiles
                 #
                 subtile_cnt = cute.size(tTR_tAcc.shape, mode=[3])
-                num_prev_subtiles = tile_sched.num_tiles_executed * subtile_cnt
+                if cutlass.const_expr(self.dynamic_schedule):
+                    num_prev_subtiles = completed_tiles * subtile_cnt
+                else:
+                    num_prev_subtiles = tile_sched.num_tiles_executed * subtile_cnt
                 iket.range_push("writeback")
                 for subtile_idx in cutlass.range(subtile_cnt):
                     real_subtile_idx = subtile_idx
@@ -1575,8 +1654,15 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
                 #
                 # Advance to next tile
                 #
-                tile_sched.advance_to_next_work()
-                work_tile = tile_sched.get_current_work()
+                if cutlass.const_expr(self.dynamic_schedule):
+                    completed_tiles += 1
+                    clc.consumer_wait(schedule_read)
+                    work_tile = tile_sched.get_current_work()
+                    clc.consumer_release(schedule_read)
+                    schedule_read.advance()
+                else:
+                    tile_sched.advance_to_next_work()
+                    work_tile = tile_sched.get_current_work()
 
             #
             # Dealloc the tensor memory buffer
@@ -1890,8 +1976,8 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
 
         return num_acc_stage, num_ab_stage, num_c_stage
 
-    @staticmethod
     def _compute_grid(
+        self,
         c: cute.Tensor,
         cta_tile_shape_mnk: Tuple[int, int, int],
         cluster_shape_mn: Tuple[int, int],
@@ -1918,8 +2004,15 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
         num_ctas_mnl = gc[(0, (None, None, None))].shape
         cluster_shape_mnl = (*cluster_shape_mn, 1)
 
+        if self.dynamic_schedule:
+            params = utils.ClcDynamicPersistentTileSchedulerParams(
+                num_ctas_mnl, cluster_shape_mnl, self.swizzle_size, self.raster_along_m,
+            )
+            return params, utils.ClcDynamicPersistentTileScheduler.get_grid_shape(params)
+
         tile_sched_params = utils.PersistentTileSchedulerParams(
-            num_ctas_mnl, cluster_shape_mnl
+            num_ctas_mnl, cluster_shape_mnl,
+            swizzle_size=self.swizzle_size, raster_along_m=self.raster_along_m,
         )
         grid = utils.StaticPersistentTileScheduler.get_grid_shape(
             tile_sched_params, max_active_clusters

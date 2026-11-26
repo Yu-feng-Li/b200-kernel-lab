@@ -44,7 +44,9 @@ def dispatch(
 
 def compile_gemm(
     case, inputs, output_dir, tile=(128, 128), cluster=(1, 1), *,
-    partials=None, early_acc_release=False,
+    partials=None, early_acc_release=False, mainloop_k_instructions=4,
+    swizzle_size=1, raster_along_m=True,
+    load_cache_policy=(None, None, None, None), ab_stage_limit=0, dynamic_schedule=False,
 ):
     sf_type = cutlass.Float8E4M3FN if inputs.dtype == "nvfp4" else cutlass.Float8E8M0FNU
     shape = (inputs.m_storage, case["N"], inputs.k_storage)
@@ -53,6 +55,9 @@ def compile_gemm(
         inputs.scale_vector, tile, cluster, split_k,
         split_output_m=0 if partials is None else partials.shape[1],
         early_acc_release=early_acc_release,
+        mainloop_k_instructions=mainloop_k_instructions,
+        swizzle_size=swizzle_size, raster_along_m=raster_along_m,
+        load_cache_policy=load_cache_policy, ab_stage_limit=ab_stage_limit, dynamic_schedule=dynamic_schedule,
     )
     destination = inputs.native_out if partials is None else partials
     output = inputs.out if partials is None else partials
@@ -83,9 +88,26 @@ def compile_gemm(
         options=f"--keep-ptx --keep-cubin --dump-dir {quote(str(output_dir))}",
     )
 
-    def launch():
-        compiled(*args, stream())
-        return output
+    def bind(runtime_args, tensors, result):
+        def launch():
+            _ = tensors
+            compiled(*runtime_args, stream())
+            return result
+
+        return launch
+
+    launch = bind(args, operands, output)
+    if partials is None:
+        def with_inputs(other):
+            other = other.compact_k(case["K"]) if inputs.k_storage == case["K"] else other
+            tensors = (other.a, other.b, other.sa, other.sb, other.native_out)
+            pointers = [
+                make_ptr(dtype, tensor.data_ptr(), cute.AddressSpace.gmem, assumed_align=16)
+                for dtype, tensor in zip(types, tensors)
+            ]
+            return bind(pointers, tensors, other.out)
+
+        launch.with_inputs = with_inputs
 
     launch.layout = dict(
         m_storage=inputs.m_storage,
@@ -98,7 +120,14 @@ def compile_gemm(
         c_stages=impl.num_c_stage,
         tmem_cols_used=impl.tmem_cols_used,
         early_acc_release=early_acc_release,
+        k_tile=impl.mma_tiler[2],
+        swizzle_size=swizzle_size,
+        raster_along_m=raster_along_m,
+        multicast={"A": impl.num_mcast_ctas_a, "B": impl.num_mcast_ctas_b,
+                   "SFA": impl.num_mcast_ctas_a, "SFB": impl.num_mcast_ctas_sfb},
     )
+    if dynamic_schedule:
+        launch.layout["scheduler"] = "clc"
     return launch
 
 

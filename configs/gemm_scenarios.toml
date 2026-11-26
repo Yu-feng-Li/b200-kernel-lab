@@ -52,3 +52,13 @@ K = 5120
 dtype = "mxfp4"
 acc_dtype = "fp32"
 out_dtype = "bf16"
+
+[[scenario]]
+id = "G7_moe_grouped_decode"
+M = 416
+N = 5120
+K = 2304
+M_list = [16, 48, 8, 128, 32, 96, 24, 64]
+dtype = "mxfp4"
+acc_dtype = "fp32"
+out_dtype = "bf16"
