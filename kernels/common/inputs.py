@@ -103,10 +103,10 @@ class GemmInputs:
         )
 
 
-def gemm_inputs(case, compact=False):
+def gemm_inputs(case, compact=False, seed=41):
     m, n, k = (case[key] for key in ("M", "N", "K"))
     padded_k = (k + 255) // 256 * 256
-    gen = torch.Generator(device="cuda").manual_seed(41)
+    gen = torch.Generator(device="cuda").manual_seed(seed)
     m_storage = (m + 31) // 32 * 32
     dtype = case["dtype"]
     a, sa, af = packed_fp4(m_storage, k, gen, k, dtype)
@@ -128,3 +128,25 @@ def gemm_inputs(case, compact=False):
         dtype,
     )
     return inputs if compact else inputs.padded_k(padded_k)
+
+
+@dataclass
+class GroupedInputs:
+    experts: tuple
+    out: torch.Tensor
+    m_storage: int
+    k_storage: int
+    dtype: str
+
+
+def grouped_inputs(case):
+    if case["M"] != sum(case["M_list"]) or min(case["M_list"]) < 1:
+        raise ValueError("Grouped GEMM requires positive expert sizes whose sum equals M")
+    experts = tuple(
+        gemm_inputs(dict(case, M=m), compact=True, seed=41 + index)
+        for index, m in enumerate(case["M_list"])
+    )
+    out = torch.empty((case["M"], case["N"]), device=experts[0].a.device, dtype=torch.bfloat16)
+    return GroupedInputs(
+        experts, out, sum(expert.m_storage for expert in experts), case["K"], case["dtype"],
+    )

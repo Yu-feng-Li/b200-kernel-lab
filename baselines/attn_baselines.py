@@ -8,12 +8,12 @@ from baselines.common import Unavailable
 from baselines.triton_indexer import build as triton_indexer
 
 
-def sdpa(case, x, output_dir):
+def sdpa(case, x, output_dir, backend=SDPBackend.CUDNN_ATTENTION):
     if case["operation"] != "attention":
         raise Unavailable("Indexer 输出按头加权汇总的 QK 分数")
 
     def launch():
-        with sdpa_kernel(SDPBackend.CUDNN_ATTENTION):
+        with sdpa_kernel(backend):
             return torch.nn.functional.scaled_dot_product_attention(
                 x.q, x.k, x.v, is_causal=case["causal"], enable_gqa=True
             )
@@ -29,6 +29,12 @@ def sdpa(case, x, output_dir):
             raise Unavailable(str(exc)) from exc
         raise
     return launch
+
+
+def sdpa_efficient(case, x, output_dir):
+    if not case["id"].startswith("A2_"):
+        raise Unavailable("D512 BF16 对照仅用于 A2")
+    return sdpa(case, x, output_dir, backend=SDPBackend.EFFICIENT_ATTENTION)
 
 
 def torch_attention(case, x, output_dir):
@@ -82,8 +88,8 @@ def flashinfer(case, x, output_dir):
 
 
 def flashinfer_fp8_prefill(case, x, output_dir):
-    if not case["id"].startswith("A1_"):
-        raise Unavailable("FP8 Ragged FMHA 对照用于 A1")
+    if not case["id"].startswith(("A1_", "A2_")):
+        raise Unavailable("FP8 Ragged FMHA 对照用于 A1/A2")
     from flashinfer.prefill import trtllm_ragged_attention_deepseek
 
     b, hq, sq, d = x.q.shape
@@ -106,6 +112,11 @@ def flashinfer_fp8_prefill(case, x, output_dir):
 
     # Native FP8 also rounds the probabilities used by the PV MMA.
     launch.validation = dict(atol=0.08, rtol=0.03, relative_l2=0.03)
+    if case["id"].startswith("A2_"):
+        try:
+            launch()
+        except (AssertionError, ValueError, RuntimeError, NotImplementedError) as exc:
+            raise Unavailable(f"FlashInfer TRTLLM-GEN FP8 D512: {exc}") from exc
     return launch
 
 
@@ -157,6 +168,11 @@ def flashinfer_cake_nvfp4(case, x, output_dir):
 
     # SM100 Cake quantizes the BF16 NoPE query to group-16 NVFP4 internally.
     launch.validation = dict(atol=0.09, rtol=0.03, relative_l2=0.11)
+    if case.get("sweep"):
+        try:
+            launch()
+        except (AssertionError, ValueError, NotImplementedError) as exc:
+            raise Unavailable(f"Cake {sk} candidates: {exc}") from exc
     return launch
 
 
@@ -209,6 +225,33 @@ def fa4_fp8(case, x, output_dir):
     return fa4(case, x, output_dir, fp8=True)
 
 
+def fa4_value_panels(case, x, output_dir):
+    """D512 QK with sliced V. Each panel reproduces the original softmax."""
+    if not case["id"].startswith("A2_"):
+        raise Unavailable("FA4 V 分片对照仅用于 A2")
+    from flash_attn.cute import flash_attn_func
+
+    q, k, v = (t.transpose(1, 2).contiguous() for t in (x.q, x.k, x.v))
+    reasons = []
+    for width in (256, 128, 64):
+        panels = tuple(panel.contiguous() for panel in v.split(width, dim=-1))
+
+        def launch(panels=panels):
+            return torch.cat([
+                flash_attn_func(q, k, panel, causal=case["causal"])[0] for panel in panels
+            ], dim=-1).transpose(1, 2)
+
+        try:
+            # Only probe one panel; all panels have identical descriptors.
+            flash_attn_func(q, k, panels[0], causal=case["causal"])
+        except (AssertionError, NotImplementedError, ValueError, RuntimeError) as exc:
+            reasons.append(f"Dv={width}: {type(exc).__name__} {str(exc)[:240]}")
+            continue
+        launch.layout = dict(head_dim_qk=case["D_qk"], pv_channels=width, qk_repeats=len(panels))
+        return launch
+    raise Unavailable(" / ".join(reasons))
+
+
 def fa4_mxfp4(case, x, output_dir):
     if not case["id"].startswith("A1_"):
         raise Unavailable("FA4 低精度对照用于 A1")
@@ -219,9 +262,12 @@ def fa4_mxfp4(case, x, output_dir):
 
 
 def cudnn_fp8(case, x, output_dir):
-    if not case["id"].startswith("A1_"):
-        raise Unavailable("cuDNN FP8 SDPA 对照用于 A1")
-    import cudnn
+    if not case["id"].startswith(("A1_", "A2_")):
+        raise Unavailable("cuDNN FP8 SDPA 对照用于 A1/A2")
+    try:
+        import cudnn
+    except ImportError as exc:
+        raise Unavailable(f"cuDNN Frontend: {exc}") from exc
 
     q, k, v = (
         t.transpose(1, 2).to(torch.float8_e4m3fn).contiguous().transpose(1, 2)
@@ -334,6 +380,8 @@ BASELINES = [
     ("FlashInfer", "开源", "bf16", flashinfer),
     ("FlashInfer TRTLLM-GEN FP8", "开源", "fp8", flashinfer_fp8_prefill),
     ("FlashAttention-4 BF16", "开源", "bf16", fa4),
+    ("FlashAttention-4 BF16 · V 分片", "开源", "bf16", fa4_value_panels),
+    ("PyTorch SDPA · Efficient", "开源", "bf16", sdpa_efficient),
     ("FlashAttention-4 FP8", "开源", "fp8", fa4_fp8),
     ("FlashAttention-4 MXFP4", "开源", "mxfp4", fa4_mxfp4),
     ("cuDNN FP8 SDPA", "闭源库", "fp8", cudnn_fp8),

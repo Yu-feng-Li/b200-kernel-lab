@@ -2,16 +2,37 @@
 
 import math
 from pathlib import Path
-from statistics import median
+from statistics import mean, median, pstdev, quantiles
 
 from lab import read_json, save_json
 
 B200_DENSE_FP4_TFLOPS = 9000
 
 
+def latency_statistics(samples):
+    if not samples or not all(math.isfinite(value) and value > 0 for value in samples):
+        raise ValueError("无效的 CUDA Event 样本")
+    percentiles = quantiles(samples, n=100, method="inclusive") if len(samples) > 1 else samples * 99
+    return dict(
+        median_us=median(samples), min_us=min(samples), max_us=max(samples),
+        p10_us=percentiles[9], p90_us=percentiles[89], iqr_us=percentiles[74] - percentiles[24],
+        cv_pct=100 * pstdev(samples) / mean(samples),
+    )
+
+
 def flops(case):
     if "M" in case:
         return 2 * case["M"] * case["N"] * case["K"]
+    if case.get("operation") in ("sparse_decode", "decode_layer"):
+        index_and_decode = (
+            2 * case["index_heads"] * case["S_kv"] * case["index_dim"]
+            + 2 * case["H_q"] * case["top_k"] * (case["D_qk"] + case["D_v"])
+        )
+        if case["operation"] == "decode_layer":
+            q = case["H_q"] * case["D_qk"] + case["index_heads"] * case["index_dim"]
+            kv = case["D_qk"] + case["index_dim"]
+            index_and_decode += 2 * case["hidden"] * (q + kv + case["H_q"] * case["D_v"])
+        return case["B"] * index_and_decode
     q, kv = case["S_q"], case["S_kv"]
     pairs = sum(min(i + 1, kv) for i in range(q)) if case["causal"] else q * kv
     values = 0 if case["operation"] == "index_scores" else case["D_v"]
@@ -21,22 +42,39 @@ def flops(case):
 def effective_bytes(case, dtype):
     if "M" in case:
         m, n, k = (case[key] for key in ("M", "N", "K"))
+        weight_rows = n * len(case["M_list"]) if "M_list" in case else n
         if dtype == "mxfp4":
-            inputs = (m + n) * (k // 2 + k // 32)
+            inputs = (m + weight_rows) * (k // 2 + k // 32)
         elif dtype == "nvfp4":
-            inputs = (m + n) * (k // 2 + k // 16)
+            inputs = (m + weight_rows) * (k // 2 + k // 16)
         elif dtype == "mxfp8":
-            inputs = (m + n) * (k + k // 32)
+            inputs = (m + weight_rows) * (k + k // 32)
         elif dtype == "bf16":
-            inputs = 2 * (m + n) * k
+            inputs = 2 * (m + weight_rows) * k
         else:
             return None
         return inputs + 2 * m * n
-    if dtype != "bf16":
-        return None
+    if case.get("kv_layout") == "shared_latent":
+        b, h, q, k, d, dv = (
+            case[key] for key in ("B", "H_q", "S_q", "S_kv", "D_qk", "D_v")
+        )
+        if dtype == "fp8q_mxfp4kv_fp8p":
+            query_bytes, latent_bytes = d, d // 2 + d // 32
+        elif dtype == "bf16q_nvfp4kv" and d == 512:
+            query_bytes, latent_bytes = 2 * d, 384
+        elif dtype == "bf16":
+            query_bytes, latent_bytes = 2 * d, 2 * d
+        else:
+            return None
+        return b * (h * q * (query_bytes + 2 * dv) + k * latent_bytes)
     b, hq, hk, q, kv, d, dv = (
         case[key] for key in ("B", "H_q", "H_kv", "S_q", "S_kv", "D_qk", "D_v")
     )
+    if case["operation"] == "index_scores" and dtype in ("fp8q_mxfp4k", "fp8"):
+        key_bytes, weight_bytes = (d // 2 + d // 32, 2) if dtype == "fp8q_mxfp4k" else (d + 4, 4)
+        return b * (hq * q * (d + weight_bytes) + hk * kv * key_bytes + 4 * q * kv)
+    if dtype != "bf16":
+        return None
     qk = 2 * b * (hq * q * d + hk * kv * d)
     if case["operation"] == "index_scores":
         if case.get("score_reduction") == "weighted_relu":
@@ -45,24 +83,18 @@ def effective_bytes(case, dtype):
     return qk + 2 * b * (hk * kv * dv + hq * q * dv)
 
 
-def calculate(folder):
-    import pandas as pd
-
-    folder = Path(folder)
-    groups = read_json(folder / "bench.json")
+def summarize(groups):
     for group in groups:
         case = group["scenario"]
         rows = group["implementations"]
         for row in rows:
-            samples = row["samples_us"]
-            if not samples or not all(math.isfinite(v) and v > 0 for v in samples):
-                raise ValueError("无效的 CUDA Event 样本")
-            us = median(samples)
+            row.update(latency_statistics(row["samples_us"]))
+            for mode in row.get("timing_modes", {}).values():
+                if "samples_us" in mode:
+                    mode.update(latency_statistics(mode["samples_us"]))
+            us = row["median_us"]
             size = effective_bytes(case, row["dtype"])
             row.update(
-                median_us=us,
-                min_us=min(samples),
-                max_us=max(samples),
                 tflops=flops(case) / us / 1e6,
                 effective_gbps=size / us / 1000 if size is not None else None,
             )
@@ -74,6 +106,16 @@ def calculate(folder):
                 baseline["name"]: baseline["median_us"] / row["median_us"]
                 for baseline in baselines
             }
+    return groups
+
+
+def calculate(folder):
+    import pandas as pd
+
+    folder = Path(folder)
+    groups = summarize(read_json(folder / "bench.json"))
+    for group in groups:
+        case, rows = group["scenario"], group["implementations"]
         cols = [
             "name",
             "dtype",
@@ -98,5 +140,7 @@ def calculate(folder):
                 )
         for skip in group["skipped"]:
             print(f"  跳过 {skip['name']}  {skip['reason']}")
+        for failure in group.get("failed", ()):
+            print(f"  校验未通过 {failure['name']}  {failure['reason']}")
     save_json(folder / "bench_metrics.json", groups)
     return groups

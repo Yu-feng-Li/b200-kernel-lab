@@ -8,6 +8,7 @@ from lab import ROOT
 app = modal.App("b200-kernel-lab")
 attention_app = modal.App("b200-kernel-lab-attention")
 profile_app = modal.App("b200-kernel-lab-profile")
+gemm_profile_app = modal.App("b200-kernel-lab-gemm-profile")
 CUTLASS_REV = "db1c288993354c88e551c40c19a8fb93a774a241"
 CUTLASS_DOWNLOAD = quote(
     "from urllib.request import urlretrieve; "
@@ -49,17 +50,17 @@ image = (
         "/opt/lab/cutlass_mxfp4.cu -o /opt/lab/libcutlass_mxfp4.so",
         "nm -D --defined-only /opt/lab/libcutlass_mxfp4.so | grep ' T cutlass_mx_create$'",
     )
-    .add_local_python_source("lab", "kernels", "baselines", "modal_runner")
+    .add_local_python_source("lab", "kernels", "baselines", "modal_runner", "integration")
 )
 # The SM100 Cake NVFP4 kernels require the CUDA 13.4 PTX assembler.
 attention_image = cuda_image("13.4.3").pip_install(
     "flashinfer-python==0.7.5.post1",
     "flash-attn-4[cu13]==4.0.0b40",
-).add_local_python_source("lab", "kernels", "baselines", "modal_runner")
+).add_local_python_source("lab", "kernels", "baselines", "modal_runner", "integration")
 gpu = dict(
-    image=image, gpu="B200", timeout=1200, scaledown_window=2, volumes={"/data": volume}
+    image=image, gpu="B200", timeout=900, scaledown_window=2, volumes={"/data": volume}
 )
 
 profile_image = base.add_local_python_source(
-    "lab", "kernels", "baselines", "modal_runner"
+    "lab", "kernels", "baselines", "modal_runner", "integration"
 )

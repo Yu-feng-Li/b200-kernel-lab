@@ -2,6 +2,7 @@
 // See CUTLASS.md for the upstream revision and license.
 #include <memory>
 #include <stdexcept>
+#include <type_traits>
 
 #include "cutlass/cutlass.h"
 #include "cutlass/epilogue/collective/collective_builder.hpp"
@@ -25,16 +26,19 @@ struct Plan {
     virtual cutlass::Status run(cudaStream_t) = 0;
 };
 
-template <class Tile, class Cluster>
+template <class Tile, class Cluster, bool NoSource>
 struct GemmPlan : Plan {
+    using Source = std::conditional_t<NoSource, void, Output>;
+    using Schedule = std::conditional_t<NoSource, cutlass::gemm::KernelTmaWarpSpecialized2SmMxf4Sm100,
+                                        cutlass::gemm::collective::KernelScheduleAuto>;
     using Epilogue = typename cutlass::epilogue::collective::CollectiveBuilder<
         Arch, Op, Tile, Cluster, cutlass::epilogue::collective::EpilogueTileAuto,
-        float, float, Output, Row, 8, Output, Row, 8,
+        float, float, Source, Row, 8, Output, Row, 8,
         cutlass::epilogue::collective::EpilogueScheduleAuto>::CollectiveOp;
     using Mainloop = typename cutlass::gemm::collective::CollectiveBuilder<
         Arch, Op, MX, Row, 32, MX, Col, 32, float, Tile, Cluster,
         cutlass::gemm::collective::StageCountAutoCarveout<sizeof(typename Epilogue::SharedStorage)>,
-        cutlass::gemm::collective::KernelScheduleAuto>::CollectiveOp;
+        Schedule>::CollectiveOp;
     using Kernel = cutlass::gemm::kernel::GemmUniversal<Shape<int, int, int, int>, Mainloop, Epilogue, void>;
     using Adapter = cutlass::gemm::device::GemmUniversalAdapter<Kernel>;
     Adapter gemm;
@@ -59,7 +63,7 @@ struct GemmPlan : Plan {
              static_cast<const MX::DataType*>(b), stride_b,
              static_cast<const MX::ScaleFactorType*>(sa), ScaleConfig::tile_atom_to_shape_SFA(shape),
              static_cast<const MX::ScaleFactorType*>(sb), ScaleConfig::tile_atom_to_shape_SFB(shape)},
-            {{1.f, 0.f}, output, stride_c, output, stride_d},
+            {{1.f, 0.f}, NoSource ? nullptr : output, stride_c, output, stride_d},
         };
         auto status = gemm.can_implement(args);
         if (status != cutlass::Status::kSuccess) return status;
@@ -73,10 +77,10 @@ struct GemmPlan : Plan {
     cutlass::Status run(cudaStream_t stream) override { return gemm.run(stream); }
 };
 
-template <class Tile, class Cluster>
+template <class Tile, class Cluster, bool NoSource = false>
 Plan* make_plan(int m, int n, int k, const void* a, const void* b, const void* sa,
                 const void* sb, void* out, cudaStream_t stream) {
-    auto plan = std::make_unique<GemmPlan<Tile, Cluster>>();
+    auto plan = std::make_unique<GemmPlan<Tile, Cluster, NoSource>>();
     last_status = plan->initialize(m, n, k, a, b, sa, sb, out, stream);
     return last_status == cutlass::Status::kSuccess ? plan.release() : nullptr;
 }
@@ -85,13 +89,24 @@ Plan* make_plan(int m, int n, int k, const void* a, const void* b, const void* s
 extern "C" {
 const char* cutlass_mx_error() { return cutlassGetStatusString(last_status); }
 
-void* cutlass_mx_create(int m, int n, int k, int large_tile, const void* a,
+void* cutlass_mx_create(int m, int n, int k, int config, const void* a,
                         const void* b, const void* sa, const void* sb, void* out,
                         cudaStream_t stream) {
-    if (large_tile) {
+    switch (config) {
+    case 0:
+        return make_plan<Shape<_128, _128, _256>, Shape<_1, _1, _1>>(m, n, k, a, b, sa, sb, out, stream);
+    case 1:
         return make_plan<Shape<_256, _256, _256>, Shape<_2, _2, _1>>(m, n, k, a, b, sa, sb, out, stream);
+    case 2:
+        return make_plan<Shape<_256, _192, _256>, Shape<_2, _1, _1>, true>(m, n, k, a, b, sa, sb, out, stream);
+    case 3:
+        return make_plan<Shape<_256, _128, _256>, Shape<_2, _1, _1>, true>(m, n, k, a, b, sa, sb, out, stream);
+    case 4:
+        return make_plan<Shape<_256, _256, _256>, Shape<_2, _1, _1>, true>(m, n, k, a, b, sa, sb, out, stream);
+    default:
+        last_status = cutlass::Status::kErrorInvalidProblem;
+        return nullptr;
     }
-    return make_plan<Shape<_128, _128, _256>, Shape<_1, _1, _1>>(m, n, k, a, b, sa, sb, out, stream);
 }
 
 int cutlass_mx_run(void* handle, cudaStream_t stream) {

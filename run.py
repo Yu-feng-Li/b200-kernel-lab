@@ -9,7 +9,7 @@ import sys
 import tempfile
 from uuid import uuid4
 
-from lab import ARTIFACTS, ROOT, scenarios
+from lab import ARTIFACTS, ROOT, ncu_report_path, scenarios
 
 
 def parser():
@@ -18,6 +18,10 @@ def parser():
     for name in ("bench", "profile"):
         cmd = sub.add_parser(name)
         cmd.add_argument("--op", choices=("gemm", "attn"), required=True)
+        cmd.add_argument(
+            "--dist", choices=("packed", "gaussian", "outlier", "all"), default="packed",
+            help="Attention 输入分布，all 同批测试 packed、Gaussian 和 Outlier",
+        )
         cmd.add_argument(
             "--kernel",
             type=Path,
@@ -35,6 +39,18 @@ def parser():
         )
         if name == "bench":
             cmd.add_argument(
+                "--timing", choices=("single", "auto", "graph"), default="auto",
+                help="单次冷缓存、短算子自动轮转，或另测 CUDA Graph 热缓存",
+            )
+            cmd.add_argument(
+                "--baseline", action="append", default=[],
+                help="只运行名称包含指定文字的库对照，可重复添加",
+            )
+            cmd.add_argument(
+                "--candidate", action="append", default=[],
+                help="只运行名称包含指定文字的版本候选，可重复添加",
+            )
+            cmd.add_argument(
                 "--compare-v1",
                 action="store_true",
                 help="加入 CuTe v1 和 G2 在线激活补齐对照",
@@ -45,6 +61,14 @@ def parser():
             )
         if name == "profile":
             cmd.add_argument("--tool", choices=("ncu", "iket", "all"), default="all")
+            cmd.add_argument(
+                "--profile-baseline", action="append", default=[], metavar="[FORMAT=]NAME",
+                help="在同一 NCU 调用中采集库基线，GEMM 需要指定格式",
+            )
+            cmd.add_argument(
+                "--profile-candidate", action="append", default=[], metavar="NAME",
+                help="在同一 NCU 调用中采集 build.comparisons 中指定的实现",
+            )
     ui = sub.add_parser("ui")
     ui.add_argument("--host", default="127.0.0.1")
     ui.add_argument("--port", type=int, default=8765)
@@ -63,6 +87,7 @@ def retrieve(run_id):
                 "modal",
                 "volume",
                 "get",
+                "--force",
                 "b200-kernel-lab",
                 "/" + run_id,
                 tmp,
@@ -81,7 +106,7 @@ def analyze(folder):
         from local_analysis.parse_iket import parse
 
         parse(folder)
-    if (folder / "report.ncu-rep").exists():
+    if ncu_report_path(folder):
         from local_analysis.parse_ncu import parse
 
         parse(folder)
@@ -106,6 +131,15 @@ def main():
     compare_v2 = getattr(args, "compare_v2", False)
     if args.op != "gemm" and (args.format or compare_v1 or compare_v2):
         cli.error("--format、--compare-v1 和 --compare-v2 仅适用于 GEMM")
+    if args.dist != "packed":
+        if args.op != "attn" or (args.command == "profile" and args.dist == "all"):
+            cli.error("--dist 仅用于 Attention，profile 每次只采集一种分布")
+        distributions = ("packed", "gaussian", "outlier") if args.dist == "all" else (args.dist,)
+        cases = [
+            dict(case, id=case["id"] if distribution == "packed" else f"{case['id']}__{distribution}",
+                 distribution=distribution)
+            for case in cases for distribution in distributions
+        ]
     if args.command == "profile" and args.format == "all":
         cli.error("profile 每次采集一种 GEMM 格式")
     if args.op == "gemm" and args.format:
@@ -141,22 +175,50 @@ def main():
             samples=25,
             l2_flush_bytes=192 * 1024**2,
             order="shuffled_interleaved",
+            timing=getattr(args, "timing", "single"),
         ),
     )
+    if getattr(args, "baseline", []):
+        plan["baseline_filters"] = args.baseline
+    if getattr(args, "candidate", []):
+        plan["candidate_filters"] = args.candidate
     if compare_v2:
         plan["compare_v2"] = True
     if args.command == "profile":
+        multiple = bool(args.profile_baseline or args.profile_candidate)
+        if multiple and args.tool == "iket":
+            cli.error("多对象剖析需要 --tool ncu 或 all")
+        if multiple and args.op == "gemm" and args.tool == "all":
+            cli.error("GEMM 的多对象剖析使用 --tool ncu")
         plan["tools"] = ["iket", "ncu"] if args.tool == "all" else [args.tool]
-        from modal_runner.remote_profile import remote_profile as remote
+        if args.profile_candidate:
+            plan["profile_candidates"] = args.profile_candidate
+        if args.profile_baseline:
+            subjects = []
+            for item in args.profile_baseline:
+                if args.op == "gemm":
+                    dtype, separator, name = item.partition("=")
+                    if not separator or dtype not in ("mxfp4", "nvfp4") or not name:
+                        cli.error("GEMM 的 --profile-baseline 需要 FORMAT=NAME")
+                    subjects.append(dict(dtype=dtype, name=name))
+                else:
+                    subjects.append(dict(name=item))
+            plan["profile_baselines"] = subjects
+        if args.op == "gemm" and multiple:
+            from modal_runner.remote_profile import remote_gemm_profile as remote
+        elif args.op == "attn" and (args.profile_baseline or cases[0].get("operation") in ("index_scores", "sparse_decode", "decode_layer")):
+            from modal_runner.remote_profile import remote_attention_profile as remote
+        else:
+            from modal_runner.remote_profile import remote_profile as remote
     else:
         from modal_runner.remote_bench import remote_bench, remote_attention_bench
 
         remote = remote_bench if args.op == "gemm" else remote_attention_bench
-    from modal_runner.image import app, attention_app, profile_app
+    from modal_runner.image import app, attention_app, gemm_profile_app, profile_app
     import modal
 
     if args.command == "profile":
-        selected_app = profile_app
+        selected_app = gemm_profile_app if args.op == "gemm" and multiple else profile_app
     else:
         selected_app = attention_app if args.op == "attn" else app
     print(f"Run {run_id}", flush=True)
@@ -165,9 +227,11 @@ def main():
             remote.remote(plan, source)
     except Exception:
         try:
-            print(f"失败产物：{retrieve(run_id)}")
-        except subprocess.CalledProcessError:
-            pass
+            folder = retrieve(run_id)
+            print(f"失败产物：{folder}")
+            analyze(folder)
+        except Exception as error:
+            print(f"无法读取全部失败产物：{error}", file=sys.stderr)
         raise
     folder = retrieve(run_id)
     print(f"产物：{folder}")

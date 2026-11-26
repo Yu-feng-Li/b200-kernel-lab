@@ -143,7 +143,7 @@ def cublaslt_mxfp8(case, x, output_dir):
     return cublaslt(case, x, output_dir, bits=8)
 
 
-def cutlass_mxfp4(case, x, output_dir, large=False):
+def cutlass_mxfp4(case, x, output_dir, config=0):
     import torch
 
     lib = ct.CDLL("/opt/lab/libcutlass_mxfp4.so")
@@ -164,12 +164,12 @@ def cutlass_mxfp4(case, x, output_dir, large=False):
         case["M"],
         case["N"],
         x.k_storage,
-        large,
+        config,
         *(tensor.data_ptr() for tensor in operands),
         stream(),
     )
     if not plan:
-        raise RuntimeError(lib.cutlass_mx_error().decode())
+        raise Unavailable(lib.cutlass_mx_error().decode())
 
     def launch():
         status = lib.cutlass_mx_run(plan, stream())
@@ -178,18 +178,61 @@ def cutlass_mxfp4(case, x, output_dir, large=False):
         return x.out
 
     weakref.finalize(launch, lib.cutlass_mx_destroy, plan)
+    tiles = ((128, 128, 256), (256, 256, 256), (256, 192, 256), (256, 128, 256), (256, 256, 256))
+    tile = tiles[config]
     launch.layout = dict(
         m_storage=case["M"],
         k_storage=x.k_storage,
         input_policy="prepacked" if x.k_storage != case["K"] else "compact",
-        tile=[256, 256, 256] if large else [128, 128, 256],
-        cluster=[2, 2] if large else [1, 1],
+        tile=list(tile),
+        cluster=[1, 1] if config == 0 else [2, 2] if config == 1 else [2, 1],
+        cutlass_schedule="2SM MXF4 persistent, C void" if config >= 2 else "auto",
     )
     return launch
 
 
 def cutlass_mxfp4_prefill(case, x, output_dir):
-    return cutlass_mxfp4(case, x, output_dir, large=True)
+    return cutlass_mxfp4(case, x, output_dir, config=1)
+
+
+def cutlass_candidate(config, label):
+    from functools import partial
+
+    return ("CUTLASS C++ MXFP4 · " + label, "开源", "mxfp4", partial(cutlass_mxfp4, config=config))
+
+
+CUTLASS_G5_CANDIDATES = [
+    cutlass_candidate(2, "256×192×256 / 2×1"),
+    cutlass_candidate(3, "256×128×256 / 2×1"),
+    cutlass_candidate(4, "256×256×256 / 2×1"),
+]
+
+
+def grouped_loop(case, inputs, output_dir, build):
+    from dataclasses import replace
+
+    launches = []
+    start = 0
+    for index, (size, expert) in enumerate(zip(case["M_list"], inputs.experts)):
+        out = inputs.out[start:start + size]
+        launches.append(build(dict(case, M=size), replace(expert, out=out), output_dir / str(index)))
+        start += size
+
+    def launch():
+        for gemm in launches:
+            gemm()
+        return inputs.out
+
+    launch.layout = dict(experts=len(launches), kernel_launches=len(launches))
+    return launch
+
+
+def grouped_loop_mxfp4(case, inputs, output_dir):
+    return grouped_loop(case, inputs, output_dir, cutlass_mxfp4)
+
+
+def grouped_loop_nvfp4(case, inputs, output_dir):
+    return grouped_loop(case, inputs, output_dir, cublaslt_nvfp4)
 
 
 BASELINES = [
@@ -202,11 +245,17 @@ BASELINES = [
 
 
 def baselines_for(case):
+    if "M_list" in case:
+        if case["dtype"] == "nvfp4":
+            return [("cuBLASLt NVFP4 · expert loop", "闭源库", "nvfp4", grouped_loop_nvfp4)]
+        return [("CUTLASS MXFP4 · expert loop", "开源", "mxfp4", grouped_loop_mxfp4)]
     if case["dtype"] == "nvfp4":
         return [("cuBLASLt NVFP4", "闭源库", "nvfp4", cublaslt_nvfp4)]
     if case["M"] >= 1024:
+        g5 = CUTLASS_G5_CANDIDATES if case["id"].startswith("G5_") else []
         return [
             ("CUTLASS C++ MXFP4 · 2 CTA", "开源", "mxfp4", cutlass_mxfp4_prefill),
+            *g5,
             *BASELINES,
         ]
     return BASELINES
