@@ -7,10 +7,10 @@ from torch.nn.functional import linear
 
 from integration.custom_ops import bind_mla
 from integration.test_custom_ops import verify_layer_graph, verify_mla
-from kernels.attention.indexer_v2 import build_topk
+from kernels.attention.legacy.indexer_v2 import build_topk
 from kernels.attention.inputs import MXFP4_LEVELS, prepare, quantize_mxfp4, reference
-from kernels.attention.mla_decode_v3 import build_variant
-from kernels.attention.sparse_pipeline_v1 import build_native_pipeline, library_pipeline
+from kernels.attention.legacy.mla_decode_v3 import build_variant
+from integration.sparse_pipeline import build_native_pipeline
 from lab import save_json
 
 
@@ -64,11 +64,11 @@ def reference_layer(case, x):
     return linear(value.flatten(1), x.w_out.float())
 
 
-def build_layer(case, x, output_dir, *, baseline=False, indexer=build_topk, decoder=build_variant,
+def build_layer(case, x, output_dir, *, library_pipeline=None, indexer=build_topk, decoder=build_variant,
                 projector=project_inputs):
     project = partial(projector, x)
     diagnostics = {}
-    if baseline:
+    if library_pipeline is not None:
         attention = library_pipeline(case, x, output_dir, project=project, indexer=indexer)
     else:
         def decorate(decode):

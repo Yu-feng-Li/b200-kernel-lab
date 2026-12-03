@@ -28,3 +28,12 @@ class ReadmeTablesTest(unittest.TestCase):
         self.assertEqual(replace_table(draft, "new"), f"before\n{START}\nnew\n{END}\nafter\n")
         with self.assertRaisesRegex(ValueError, "marker pair"):
             replace_table(f"{END}\n{START}", "new")
+
+    def test_frozen_entry_is_pinned_even_if_a_comparison_is_faster(self):
+        def row(name, kind, us):
+            return dict(name=name, kind=kind, dtype="nvfp4",
+                        timing_modes={"warm_graph": {"median_us": us}})
+        group = {"implementations": [row("old candidate", "对照实现", 3), row("gemm_v7", "研发", 4),
+                                     row("cuBLASLt NVFP4", "闭源库", 5)]}
+        evidence = Evidence("G3", "case", "frozen", "warm_graph", "nvfp4", custom="gemm_v7")
+        self.assertEqual(matched_pair(group, evidence)[0][1]["name"], "gemm_v7")

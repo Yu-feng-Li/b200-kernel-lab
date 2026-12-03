@@ -1,12 +1,12 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from lab import scenarios
 from local_analysis.calc_metrics import latency_statistics
-from modal_runner.timing import MAX_SLOTS, TARGET_US, hardware_sample, slot_count
+from modal_runner.timing import MAX_SLOTS, TARGET_US, hardware_sample, measure_warm_graphs, slot_count
 from run import parser
-from kernels.attention.mla_tuning import decode_resources
-from kernels.gemm.gemm_tuning import expert_tile_ends, initial_gemm_policy
+from lab.mla_policy import decode_resources
+from lab.gemm_policy import expert_tile_ends, initial_gemm_policy
 
 
 class ExperimentPolicyTest(unittest.TestCase):
@@ -49,6 +49,24 @@ class ExperimentPolicyTest(unittest.TestCase):
         self.assertEqual(slot_count(0.1), MAX_SLOTS)
         with self.assertRaises(ValueError):
             slot_count(0)
+
+    @patch("modal_runner.timing.warm_graph_replays", return_value=201.0)
+    def test_warm_graph_pairs_share_graph_length_and_prime_each_subject(self, warmup):
+        rows = [{"timing_modes": {}}, {"timing_modes": {}}]
+        ready = [(row, Mock(), None) for row in rows]
+        graphs = [Mock(), Mock()]
+        with patch("modal_runner.timing.capture_sequence", side_effect=graphs) as capture:
+            with patch("modal_runner.timing.event_samples", return_value=[[100.0], [120.0]]) as sample:
+                measure_warm_graphs(None, ready, [[4.0], [9.0]], {"seed": 41, "samples": 1})
+        warmup.assert_called_once_with(None, [graph.replay for graph in graphs])
+        self.assertEqual(sample.call_args.kwargs["prime"], [graph.replay for graph in graphs])
+        count = len(capture.call_args_list[0].args[1])
+        self.assertEqual(len(capture.call_args_list[1].args[1]), count)
+        for row, elapsed in zip(rows, (100, 120)):
+            mode = row["timing_modes"]["warm_graph_paired"]
+            self.assertEqual(mode["protocol"], "paired_steady_v3")
+            self.assertGreaterEqual(mode["warmup_ms"], 200)
+            self.assertEqual(mode["samples_us"], [elapsed / count])
 
     def test_distribution_statistics(self):
         stats = latency_statistics([10.0, 12.0, 14.0])

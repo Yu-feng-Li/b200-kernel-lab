@@ -8,7 +8,7 @@ from time import monotonic
 
 from lab import ncu_report_path, read_json, save_json
 from modal_runner.image import attention_image, gemm_profile_app, gpu, profile_app, profile_image, volume
-from modal_runner.remote_bench import (
+from modal_runner.worker import (
     initialize,
     load_kernel,
     prepare,
@@ -217,24 +217,37 @@ def capture(folder, name, plan):
         raise RuntimeError(f"{name} 缺少有效的原始产物")
 
 
+def case_profile(folder, plan, source, case):
+    target = folder / "profiles" / case["id"]
+    target.mkdir(parents=True)
+    child = dict(plan, command="profile", scenarios=[case])
+    save_json(target / "plan.json", child)
+    (target / "kernel.py").write_bytes(source)
+    return target, child
+
+
 def execute_profile(plan, source):
     folder = Path("/data") / plan["id"]
     started = monotonic()
     try:
         initialize(folder, plan, source)
-        subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "modal_runner.remote_profile",
-                str(folder),
-                "validate",
-            ],
-            check=True,
-        )
-        for name in plan["tools"]:
-            print(f"采集 {name}", flush=True)
-            capture(folder, name, plan)
+        for case in plan["scenarios"]:
+            target, target_plan = folder, plan
+            if len(plan["scenarios"]) > 1:
+                target, target_plan = case_profile(folder, plan, source, case)
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "modal_runner.remote_profile",
+                    str(target),
+                    "validate",
+                ],
+                check=True,
+            )
+            for name in plan["tools"]:
+                print(f"采集 {name}", flush=True)
+                capture(target, name, target_plan)
         save_json(folder / "status.json", {"state": "passed"})
     except Exception as exc:
         save_json(folder / "status.json", {"state": "failed", "error": str(exc)})

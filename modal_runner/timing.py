@@ -1,6 +1,7 @@
 """CUDA Event sampling policies. CUDA dependencies are loaded on the worker."""
 
 from dataclasses import fields, is_dataclass, replace
+from kernels.common.graphs import capture_sequence
 from math import ceil
 import random
 from statistics import median
@@ -81,7 +82,7 @@ def slot_count(sample_us):
     return min(MAX_SLOTS, max(2, ceil(TARGET_US / (sample_us * 0.55))))
 
 
-def event_samples(torch, timings, policy, flush=None):
+def event_samples(torch, timings, policy, flush=None, prime=None):
     """Each timing is an already built ordered sequence of CUDA launches."""
     events = [
         [(torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True))
@@ -95,6 +96,8 @@ def event_samples(torch, timings, policy, flush=None):
         for index in order:
             if flush is not None:
                 flush.add_(1)
+            if prime is not None:
+                prime[index]()
             start, end = events[index][sample]
             start.record()
             for launch in timings[index]:
@@ -104,27 +107,56 @@ def event_samples(torch, timings, policy, flush=None):
     return [[start.elapsed_time(end) * 1000 for start, end in pairs] for pairs in events]
 
 
-def capture_sequence(torch, sequence):
-    stream = torch.cuda.Stream()
-    stream.wait_stream(torch.cuda.current_stream())
-    with torch.cuda.stream(stream):
-        for launch in sequence:
-            launch()
-    torch.cuda.current_stream().wait_stream(stream)
-    torch.cuda.synchronize()
-    graph = torch.cuda.CUDAGraph()
-    with torch.cuda.graph(graph):
-        for launch in sequence:
-            launch()
-    return graph
+def measure_serial_graphs(torch, ready, originals, policy):
+    for (row, launch, _), samples in zip(ready, originals):
+        count = slot_count(median(samples))
+        try:
+            graph = capture_sequence(torch, (launch,) * count)
+            graph.replay()
+            totals = event_samples(torch, [(graph.replay,)], policy)[0]
+            row["timing_modes"]["warm_graph"] = dict(
+                protocol="serial_v1", launches_per_sample=count, group_samples_us=totals,
+                samples_us=[us / count for us in totals])
+        except RuntimeError as exc:
+            row["timing_modes"]["warm_graph"] = {"unavailable": str(exc)}
 
 
-def graph_samples(torch, launch, repetitions, policy):
-    graph = capture_sequence(torch, (launch,) * repetitions)
-    graph.replay()
-    totals = event_samples(torch, [(graph.replay,)], policy)[0]
-    return dict(launches_per_sample=repetitions, group_samples_us=totals,
-                samples_us=[value / repetitions for value in totals])
+def warm_graph_replays(torch, replays, duration_ms=200):
+    """Warm the measured workload after capture and before collecting paired events."""
+    start = torch.cuda.Event(enable_timing=True)
+    end = torch.cuda.Event(enable_timing=True)
+    start.record()
+    elapsed = 0.0
+    while elapsed < duration_ms:
+        for _ in range(4):
+            for replay in replays:
+                replay()
+        end.record()
+        end.synchronize()
+        elapsed = start.elapsed_time(end)
+    return elapsed
+
+
+def measure_warm_graphs(torch, ready, originals, policy):
+    # Equal graph lengths avoid assigning different launch overheads to the pair.
+    count = slot_count(median([median(samples) for samples in originals]))
+    graphs, rows = [], []
+    for row, launch, _ in ready:
+        try:
+            graphs.append(capture_sequence(torch, (launch,) * count))
+            rows.append(row)
+        except RuntimeError as exc:
+            row["timing_modes"]["warm_graph_paired"] = {"unavailable": str(exc)}
+    replays = [graph.replay for graph in graphs]
+    if not replays:
+        return
+    warmup_ms = warm_graph_replays(torch, replays)
+    samples = event_samples(torch, [(replay,) for replay in replays], policy, prime=replays)
+    for row, group in zip(rows, samples):
+        row["timing_modes"]["warm_graph_paired"] = dict(
+            protocol="paired_steady_v3", warmup_ms=warmup_ms, launches_per_sample=count, group_samples_us=group,
+            samples_us=[value / count for value in group],
+        )
 
 
 def slot_sequence_samples(torch, sequences, policy, flush):
@@ -137,7 +169,7 @@ def slot_sequence_samples(torch, sequences, policy, flush):
     return event_samples(torch, groups, policy, flush), "cuda_graph"
 
 
-def measure(ready, flush, policy):
+def measure(ready, flush, policy, *, paired_graph=False):
     import torch
 
     warmup_ms = thermal_warmup(torch)
@@ -189,10 +221,9 @@ def measure(ready, flush, policy):
     else:
         slot_before = slot_after = None
     if policy.get("timing") == "graph":
-        for (row, launch, _), samples in zip(ready, originals):
-            try:
-                row["timing_modes"]["warm_graph"] = graph_samples(torch, launch, slot_count(median(samples)), policy)
-            except RuntimeError as exc:
-                row["timing_modes"]["warm_graph"] = {"unavailable": str(exc)}
+        if ready:
+            measure_serial_graphs(torch, ready, originals, policy)
+            if paired_graph:
+                measure_warm_graphs(torch, ready, originals, policy)
     return dict(thermal_warmup_ms=warmup_ms, before=before, after=after,
                 cold_slots_before=slot_before, cold_slots_after=slot_after)

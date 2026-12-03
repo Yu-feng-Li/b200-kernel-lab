@@ -13,6 +13,27 @@ void check(cublasStatus_t status) {
     }
 }
 
+cublasLtMatmulDesc_t descriptor(int format, const void* sx, const void* sw) {
+    cublasLtMatmulDesc_t op{};
+    try {
+        check(cublasLtMatmulDescCreate(&op, CUBLAS_COMPUTE_32F, CUDA_R_32F));
+        auto trans = CUBLAS_OP_T;
+        check(cublasLtMatmulDescSetAttribute(op, CUBLASLT_MATMUL_DESC_TRANSA, &trans, sizeof(trans)));
+        if (format != 16) {
+            auto mode = format == 4 ? CUBLASLT_MATMUL_MATRIX_SCALE_VEC16_UE4M3
+                                    : CUBLASLT_MATMUL_MATRIX_SCALE_VEC32_UE8M0;
+            check(cublasLtMatmulDescSetAttribute(op, CUBLASLT_MATMUL_DESC_A_SCALE_MODE, &mode, sizeof(mode)));
+            check(cublasLtMatmulDescSetAttribute(op, CUBLASLT_MATMUL_DESC_B_SCALE_MODE, &mode, sizeof(mode)));
+            check(cublasLtMatmulDescSetAttribute(op, CUBLASLT_MATMUL_DESC_A_SCALE_POINTER, &sw, sizeof(sw)));
+            check(cublasLtMatmulDescSetAttribute(op, CUBLASLT_MATMUL_DESC_B_SCALE_POINTER, &sx, sizeof(sx)));
+        }
+        return op;
+    } catch (...) {
+        if (op) cublasLtMatmulDescDestroy(op);
+        throw;
+    }
+}
+
 struct Plan {
     cublasLtHandle_t handle{};
     cublasLtMatmulDesc_t op{};
@@ -38,21 +59,11 @@ Plan* lt_create(int m, int n, int k, int stride, int format,
     try {
         auto p = std::make_unique<Plan>();
         check(cublasLtCreate(&p->handle));
-        check(cublasLtMatmulDescCreate(&p->op, CUBLAS_COMPUTE_32F, CUDA_R_32F));
-        auto trans = CUBLAS_OP_T;
-        check(cublasLtMatmulDescSetAttribute(p->op, CUBLASLT_MATMUL_DESC_TRANSA, &trans, sizeof(trans)));
+        p->op = descriptor(format, sx, sw);
         auto type = format == 4 ? CUDA_R_4F_E2M1 : format == 8 ? CUDA_R_8F_E4M3 : CUDA_R_16BF;
         check(cublasLtMatrixLayoutCreate(&p->w, type, k, n, stride));
         check(cublasLtMatrixLayoutCreate(&p->x, type, k, m, stride));
         check(cublasLtMatrixLayoutCreate(&p->out, CUDA_R_16BF, n, m, n));
-        if (format != 16) {
-            auto mode = format == 4 ? CUBLASLT_MATMUL_MATRIX_SCALE_VEC16_UE4M3
-                                    : CUBLASLT_MATMUL_MATRIX_SCALE_VEC32_UE8M0;
-            check(cublasLtMatmulDescSetAttribute(p->op, CUBLASLT_MATMUL_DESC_A_SCALE_MODE, &mode, sizeof(mode)));
-            check(cublasLtMatmulDescSetAttribute(p->op, CUBLASLT_MATMUL_DESC_B_SCALE_MODE, &mode, sizeof(mode)));
-            check(cublasLtMatmulDescSetAttribute(p->op, CUBLASLT_MATMUL_DESC_A_SCALE_POINTER, &sw, sizeof(sw)));
-            check(cublasLtMatmulDescSetAttribute(p->op, CUBLASLT_MATMUL_DESC_B_SCALE_POINTER, &sx, sizeof(sx)));
-        }
         check(cublasLtMatmulPreferenceCreate(&p->preference));
         check(cublasLtMatmulPreferenceSetAttribute(p->preference,
             CUBLASLT_MATMUL_PREF_MAX_WORKSPACE_BYTES, &workspace, sizeof(workspace)));
@@ -69,10 +80,21 @@ Plan* lt_create(int m, int n, int k, int stride, int format,
 
 void lt_destroy(Plan* plan) { delete plan; }
 
-int lt_run(Plan* p, const void* x, const void* w, void* out, void* workspace,
+cublasLtMatmulDesc_t lt_bind(int format, const void* sx, const void* sw) {
+    try {
+        return descriptor(format, sx, sw);
+    } catch (const std::exception& exc) {
+        error = exc.what();
+        return nullptr;
+    }
+}
+
+void lt_unbind(cublasLtMatmulDesc_t op) { cublasLtMatmulDescDestroy(op); }
+
+int lt_run(Plan* p, cublasLtMatmulDesc_t op, const void* x, const void* w, void* out, void* workspace,
            size_t bytes, cudaStream_t stream) {
     float alpha = 1, beta = 0;
-    return cublasLtMatmul(p->handle, p->op, &alpha, w, p->w, x, p->x, &beta,
+    return cublasLtMatmul(p->handle, op ? op : p->op, &alpha, w, p->w, x, p->x, &beta,
                           out, p->out, out, p->out, &p->choice.algo,
                           workspace, bytes, stream);
 }

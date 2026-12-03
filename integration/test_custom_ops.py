@@ -3,7 +3,7 @@
 import torch
 
 from integration.custom_ops import grouped_fp4_out, mla_decode_out
-from modal_runner.timing import capture_sequence
+from kernels.common.graphs import capture_sequence
 
 
 def verify_dispatch(op, native_inputs, plan, expected, apply):

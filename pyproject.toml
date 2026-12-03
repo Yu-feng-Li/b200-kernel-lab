@@ -16,10 +16,10 @@ dependencies = [
 testpaths = ["tests"]
 
 [tool.setuptools]
-py-modules = ["run", "lab"]
+py-modules = ["run"]
 
 [tool.setuptools.packages.find]
-include = ["kernels*", "baselines*", "modal_runner*", "local_analysis*", "dashboard*", "integration*"]
+include = ["lab*", "kernels*", "baselines*", "modal_runner*", "local_analysis*", "dashboard*", "integration*"]
 
 [tool.setuptools.package-data]
 dashboard = ["static/*"]

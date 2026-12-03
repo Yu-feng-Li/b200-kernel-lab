@@ -47,10 +47,6 @@ def distributed_values(shape, generator, distribution, role, feature_axis):
 
 
 def prepare(case):
-    if case["operation"] == "decode_layer":
-        from integration.decode_layer import prepare_layer
-
-        return prepare_layer(case)
     if case["operation"] == "sparse_decode":
         index_case = dict(case, id="A4_pipeline_indexer", H_q=case["index_heads"],
                           D_qk=case["index_dim"], D_v=case["index_dim"],
@@ -111,10 +107,6 @@ def prepare(case):
 
 def reference(case, x):
     """FP32 oracle, chunking Q to bound intermediate memory."""
-    if case["operation"] == "decode_layer":
-        from integration.decode_layer import reference_layer
-
-        return reference_layer(case, x)
     if case["operation"] == "sparse_decode":
         scores = reference(x.index_case, x.index)
         values, indices = scores.topk(case["top_k"], dim=-1, sorted=True)

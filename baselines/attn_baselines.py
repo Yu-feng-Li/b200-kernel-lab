@@ -4,7 +4,7 @@ import torch
 from torch.nn.attention import SDPBackend, sdpa_kernel
 
 
-from baselines.common import Unavailable
+from lab.errors import Unavailable
 from baselines.triton_indexer import build as triton_indexer
 
 

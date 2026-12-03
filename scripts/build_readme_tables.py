@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 START = "<!-- benchmark-results:start -->"
 END = "<!-- benchmark-results:end -->"
 DENSE = "20261125T103444Z_gemm_gemm_v6_c7b01d3e"
-SHORT = "20261124T150958Z_gemm_gemm_v4_b9db1ff4"
+FROZEN = "20261202T235033Z_gemm_gemm_v7_38d83f67"
 INDEXER = "20261125T053739Z_attn_sparse_suite_v2_3d79c53b"
 PREFILL = "20261125T113743Z_attn_mxfp4_prefill_v7_c732c61f"
 LAYER = "20261125T111232Z_attn_sparse_suite_v3_16b1ac5b"
@@ -43,17 +43,20 @@ class Evidence:
     mode: str = "cold_single"
     dtype: str | None = None
     wrapped_baseline: str | None = None
+    custom: str | None = None
 
 
 # Each row compares the fastest eligible implementations within this one batch,
 # logical case, and timing mode. The Dense and Grouped rows pin one input format.
 RESULTS = (
-    Evidence("G1", "G1_dsv41_moe_down_decode_small", SHORT, "cold_slots", "nvfp4"),
-    Evidence("G2", "G2_dsv41_moe_down_decode_tp4", SHORT, "cold_slots", "nvfp4"),
-    Evidence("G3", "G3_dsv41_moe_gate_up_prefill", DENSE, dtype="nvfp4"),
-    Evidence("G4", "G4_dsv41_q_b_proj_wide_n", DENSE, dtype="mxfp4"),
-    Evidence("G5", "G5_fp4_peak_stress", "20261125T033432Z_gemm_gemm_v5_a7a270ce", dtype="mxfp4"),
-    Evidence("G6", "G6_dsv41_q_a_proj_splitk", SHORT, "cold_slots", "nvfp4"),
+    Evidence("G1", "G1_dsv41_moe_down_decode_small", FROZEN, "warm_graph", "nvfp4", custom="gemm_v7"),
+    Evidence("G2", "G2_dsv41_moe_down_decode_tp4", FROZEN, "warm_graph", "nvfp4", custom="gemm_v7"),
+    Evidence("G3", "G3_dsv41_moe_gate_up_prefill", FROZEN, "warm_graph", "nvfp4", custom="gemm_v7"),
+    Evidence("G4", "G4_dsv41_q_b_proj_wide_n", FROZEN, "warm_graph", "nvfp4", custom="gemm_v7"),
+    Evidence("G4 MX", "G4_dsv41_q_b_proj_wide_n", DENSE, dtype="mxfp4"),
+    Evidence("G5", "G5_fp4_peak_stress", FROZEN, "warm_graph", "nvfp4", custom="gemm_v7"),
+    Evidence("G5 MX", "G5_fp4_peak_stress", "20261125T033432Z_gemm_gemm_v5_a7a270ce", dtype="mxfp4"),
+    Evidence("G6", "G6_dsv41_q_a_proj_splitk", FROZEN, "warm_graph", "nvfp4", custom="gemm_v7"),
     Evidence("G7", "G7_moe_grouped_decode", "20261125T104247Z_gemm_grouped_gemm_v2_e315cdfb",
              "warm_graph", "nvfp4"),
     Evidence("A1", "A1_dsv41_baseline_prefill_mxfp4", PREFILL),
@@ -69,7 +72,7 @@ RESULTS = (
 )
 
 DISPLAY_NAMES = {
-    ("G5", "CLC N sw8"): "gemm_v5 · CLC N sw8",
+    ("G5 MX", "CLC N sw8"): "gemm_v5 · CLC N sw8",
     ("G7", "Native 128x192 CLC input order"): "Grouped v2 · 输入顺序",
     ("A1", "A1 paired heads KV3 P1"): "Prefill v7 · 双 Q 头",
     ("A1_long", "A1 paired heads KV3 P1"): "Prefill v7 · 双 Q 头",
@@ -111,7 +114,7 @@ def matched_pair(group, evidence):
             raise ValueError(f"{evidence.run_id}: invalid {evidence.mode} latency for {row['name']}")
         if row["kind"] in LIBRARY_KINDS or row["name"] == evidence.wrapped_baseline:
             libraries.append((latency, row))
-        elif row["kind"] in LOCAL_KINDS:
+        elif row["kind"] in LOCAL_KINDS and evidence.custom in (None, row["name"]):
             local.append((latency, row))
     if not local or not libraries:
         raise ValueError(f"{evidence.run_id}: no matched {evidence.mode} pair for {evidence.case_id}")
@@ -146,7 +149,7 @@ def render_row(artifacts, evidence):
     formats = " / ".join(dict.fromkeys(FORMATS[row["dtype"]] for row in (ours, library)))
     name = DISPLAY_NAMES.get((evidence.scene, ours["name"]), ours["name"])
     ratio = f"{library_us / our_us:.3f}×"
-    if evidence.scene == "G5":
+    if evidence.scene == "G5 MX":
         if ours.get("timing_medium") != evidence.mode:
             raise ValueError(f"{evidence.run_id}: peak percentage uses a different timing mode")
         ratio += f" · 峰值 {ours['dense_fp4_peak_pct']:.1f}%"

@@ -35,6 +35,8 @@ import torch
 import cutlass
 import cutlass.cute as cute
 from kernels.common import iket
+from kernels.gemm.epilogue import OperandCopies
+from kernels.gemm.planning import GemmPlanning
 from cutlass.cute.nvgpu import cpasync, tcgen05
 import cutlass.torch as cutlass_torch
 import cutlass.utils as utils
@@ -127,7 +129,7 @@ def tma_cache_hint(priority):
     )
 
 
-class Sm100BlockScaledPersistentDenseGemmKernel:
+class Sm100BlockScaledPersistentDenseGemmKernel(OperandCopies, GemmPlanning):
     """This class implements batched matrix multiplication (C = A x SFA x B x SFB) with support for various data types
     and architectural features specific to Blackwell GPUs with persistent tile scheduling and warp specialization.
 
@@ -206,6 +208,13 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
 
         self.acc_dtype = cutlass.Float32
         self.sf_vec_size = sf_vec_size
+        self.short_pipeline = False
+        self.resident_stages = 0
+        self.full_epilogue = False
+        self.panel_scales = False
+        self.tail_kblocks = 0
+        self.output_rows = 0
+        self.swap_ab = self.one_tile = self.direct_store = self.fused = False
         self.split_k = split_k
         self.split_output_m = split_output_m
         self.early_acc_release = early_acc_release
@@ -215,6 +224,12 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
         self.load_cache_policy = load_cache_policy
         self.ab_stage_limit = ab_stage_limit
         self.dynamic_schedule = dynamic_schedule
+        self.late_wait = False
+        self.pipelined_store = False
+        self.writeback_n = 0
+        self.k_unroll = 1
+        self.pdl = False
+        self.store_cache = None
         self.use_2cta_instrs = mma_tiler_mn[0] == 256
         self.cluster_shape_mn = cluster_shape_mn
         # K dimension is deferred in _setup_attributes
@@ -349,6 +364,10 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
             self.c_layout,
             self.c_dtype,
         )
+        if self.full_epilogue:
+            self.epi_tile = self.cta_tile_shape_mnk[:2]
+        if self.writeback_n:
+            self.epi_tile = (self.epi_tile[0], cute.make_layout(self.writeback_n))
         self.epi_tile_n = cute.size(self.epi_tile[1])
 
         # Setup A/B/C stage count in shared memory and ACC stage count in tensor memory
@@ -365,8 +384,16 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
             self.smem_capacity,
             self.occupancy,
         )
+        if self.short_pipeline:
+            self.num_acc_stage = 1
+            self.num_c_stage = 1 if self.direct_store else 2
         if self.ab_stage_limit:
             self.num_ab_stage = min(self.num_ab_stage, self.ab_stage_limit)
+
+        if self.pipelined_store and self.num_c_stage < 2:
+            raise ValueError("Writeback overlap needs at least two output stages")
+        if self.resident_stages and self.num_ab_stage < self.resident_stages:
+            raise ValueError("Short-K stages exceed the available input buffers")
 
         # Compute A/B/SFA/SFB/C shared memory layout
         self.a_smem_layout_staged = sm100_utils.make_smem_layout_a(
@@ -401,7 +428,7 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
         )
 
         # Overlap and double buffer accumulator when num_acc_stage == 1 for cta_tile_n = 256 case
-        self.overlapping_accum = self.num_acc_stage == 1
+        self.overlapping_accum = self.num_acc_stage == 1 and not self.short_pipeline
 
         # Compute number of TMEM columns for SFA/SFB/Accumulator
         sf_atom_mn = 32
@@ -420,6 +447,9 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
         self.tmem_cols_used = self.num_accumulator_tmem_cols + self.num_sf_tmem_cols
         if self.tmem_cols_used > self.num_tmem_alloc_cols:
             raise ValueError("Accumulator and scale factors exceed TMEM capacity")
+
+        if self.short_pipeline:
+            self.num_tmem_alloc_cols = max(32, 1 << (self.tmem_cols_used - 1).bit_length())
 
         # Only when overlapping_accum is enabled, we need to release accumulator buffer early in epilogue
         self.iter_acc_early_release_in_epilogue = (
@@ -447,6 +477,7 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
         max_active_clusters: cutlass.Constexpr,
         stream: cuda.CUstream,
         epilogue_op: cutlass.Constexpr = lambda x: x,
+        counters=None, final=None,
     ):
         """Execute the GEMM operation in steps:
         - Setup static attributes before smem/grid/tma computation
@@ -483,7 +514,8 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
         # Split-K keeps the original operand tensor maps and adds a plane per
         # split only to the FP32 destination tensor map.
         c_planes = self.split_k if self.split_k > 1 else l
-        c_m = self.split_output_m if self.split_k > 1 else m
+        c_m = self.split_output_m if self.split_k > 1 and not self.swap_ab else m
+        c_n = self.output_rows if self.swap_ab and self.output_rows else n
         self.a_major_mode, self.b_major_mode, self.c_layout = layouts
 
         # Check if input data types are compatible with MMA instruction
@@ -509,7 +541,7 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
             )
         else:
             c_layout = cute.make_ordered_layout(
-                (cute.assume(c_m, 32), n, c_planes), order=(0, 1, 2)
+                (cute.assume(c_m, 32), c_n, c_planes), order=(0, 1, 2)
             )
         a_tensor = cute.make_tensor(a_ptr, a_layout)
         b_tensor = cute.make_tensor(b_ptr, b_layout)
@@ -524,7 +556,7 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
 
         # ((Atom_N, Rest_N),(Atom_K, Rest_K),RestL)
         sfb_layout = blockscaled_utils.tile_atom_to_shape_SF(
-            b_tensor.shape, self.sf_vec_size
+            (n * (128 // self.mma_tiler[1]), k, l) if self.panel_scales else b_tensor.shape, self.sf_vec_size
         )
         sfb_tensor = cute.make_tensor(sfb_ptr, sfb_layout)
 
@@ -659,6 +691,9 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
             max_active_clusters,
         )
 
+        if cutlass.const_expr(self.one_tile):
+            grid = (cute.ceil_div(c_m, self.cta_tile_shape_mnk[0]), cute.ceil_div(c_n, self.cta_tile_shape_mnk[1]), c_planes)
+
         self.buffer_align_bytes = 1024
 
         # Define shared storage for kernel
@@ -669,6 +704,7 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
             acc_full_mbar_ptr: cute.struct.MemRange[cutlass.Int64, self.num_acc_stage]
             acc_empty_mbar_ptr: cute.struct.MemRange[cutlass.Int64, self.num_acc_stage]
             tmem_dealloc_mbar: cutlass.Int64
+            last_arrival: cute.struct.MemRange[cutlass.Int32, 1 if self.fused else 0]
             tmem_holding_buf: cutlass.Int32
             clc_barrier: cute.struct.MemRange[cutlass.Int64, 2 if self.dynamic_schedule else 0]
             clc_response: cute.struct.Align[
@@ -711,6 +747,8 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
                 self.buffer_align_bytes,
             ]
 
+        if cutlass.const_expr(SharedStorage.size_in_bytes() > self.smem_capacity):
+            raise ValueError("GEMM pipeline exceeds SM100 shared memory capacity")
         self.shared_storage = SharedStorage
 
         # Launch the kernel synchronously
@@ -736,6 +774,7 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
             self.c_smem_layout_staged,
             self.epi_tile,
             self.tile_sched_params,
+            c_tensor, counters, final,
             epilogue_op,
         ).launch(
             grid=grid,
@@ -743,6 +782,7 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
             cluster=(*self.cluster_shape_mn, 1),
             stream=stream,
             min_blocks_per_mp=1,
+            use_pdl=self.pdl,
         )
         return
 
@@ -771,11 +811,14 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
         c_smem_layout_staged: Union[cute.Layout, cute.ComposedLayout],
         epi_tile: cute.Tile,
         tile_sched_params,
+        raw_c: cute.Tensor, counters, final,
         epilogue_op: cutlass.Constexpr,
     ):
         """
         GPU device kernel performing the Persistent batched GEMM computation.
         """
+        if cutlass.const_expr(self.pdl):
+            cute.arch.griddepcontrol_launch_dependents()
         warp_idx = cute.arch.warp_idx()
         warp_idx = cute.arch.make_warp_uniform(warp_idx)
 
@@ -833,7 +876,7 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
                 storage.clc_response.data_ptr(),
             )
             schedule_read = pipeline.make_pipeline_state(pipeline.PipelineUserType.Consumer, 1)
-        else:
+        elif cutlass.const_expr(not self.one_tile):
             tile_sched = utils.StaticPersistentTileScheduler.create(
                 tile_sched_params, cute.arch.block_idx(), cute.arch.grid_dim()
             )
@@ -1086,7 +1129,13 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
             #
             # Persistent tile scheduling loop
             #
-            work_tile = tile_sched.initial_work_tile_info()
+            if cutlass.const_expr(self.one_tile):
+                work_tile = utils.WorkTileInfo((bidx, bidy, bidz), cutlass.Boolean(True))
+            else:
+                work_tile = tile_sched.initial_work_tile_info()
+            if cutlass.const_expr(self.pdl and not self.late_wait):
+                # The MMA and writeback warps wait for this warp's operand transfers.
+                cute.arch.griddepcontrol_wait()
             a_hint = tma_cache_hint(self.load_cache_policy[0])
             b_hint = tma_cache_hint(self.load_cache_policy[1])
             sfa_hint = tma_cache_hint(self.load_cache_policy[2])
@@ -1127,22 +1176,22 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
                 ]
 
                 slice_n = mma_tile_coord_mnl[1]
-                if cutlass.const_expr(self.cta_tile_shape_mnk[1] == 64):
-                    slice_n = mma_tile_coord_mnl[1] // 2
+                if cutlass.const_expr(self.cta_tile_shape_mnk[1] < 128 and not self.panel_scales):
+                    slice_n = mma_tile_coord_mnl[1] // (128 // self.cta_tile_shape_mnk[1])
                 # ((atom_v, rest_v), RestK)
                 tBgSFB_slice = tBgSFB[(None, slice_n, None, input_plane)]
 
                 # Peek (try_wait) AB buffer empty for k_tile = prefetch_k_tile_cnt
                 ab_producer_state.reset_count()
                 peek_ab_empty_status = cutlass.Boolean(1)
-                if ab_producer_state.count < k_tile_cnt:
+                if not self.resident_stages and ab_producer_state.count < k_tile_cnt:
                     peek_ab_empty_status = ab_pipeline.producer_try_acquire(
                         ab_producer_state
                     )
                 #
                 # Tma load loop
                 #
-                for k_tile in cutlass.range(0, k_tile_cnt, 1, unroll=1):
+                for k_tile in cutlass.range(0, k_tile_cnt, 1, unroll=self.resident_stages or self.k_unroll):
                     # Conditionally wait for AB buffer empty
                     iket.range_push("wait_ab_empty")
                     ab_pipeline.producer_acquire(
@@ -1153,6 +1202,9 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
                     iket.range_push("tma_issue")
                     # TMA load A/B/SFA/SFB
                     input_k_tile = k_base + ab_producer_state.count
+                    if cutlass.const_expr(self.late_wait):
+                        if k_tile == 0:
+                            cute.arch.griddepcontrol_wait()
                     cute.copy(
                         tma_atom_a,
                         tAgA_slice[(None, input_k_tile)],
@@ -1190,7 +1242,7 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
                     # Peek (try_wait) AB buffer empty for k_tile = prefetch_k_tile_cnt + k_tile + 1
                     ab_producer_state.advance()
                     peek_ab_empty_status = cutlass.Boolean(1)
-                    if ab_producer_state.count < k_tile_cnt:
+                    if not self.resident_stages and ab_producer_state.count < k_tile_cnt:
                         peek_ab_empty_status = ab_pipeline.producer_try_acquire(
                             ab_producer_state
                         )
@@ -1203,6 +1255,8 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
                     work_tile = tile_sched.get_current_work()
                     clc.consumer_release(schedule_read)
                     schedule_read.advance()
+                elif cutlass.const_expr(self.one_tile):
+                    work_tile = utils.WorkTileInfo((bidx, bidy, bidz), cutlass.Boolean(False))
                 else:
                     tile_sched.advance_to_next_work()
                     work_tile = tile_sched.get_current_work()
@@ -1210,7 +1264,8 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
             #
             # Wait A/B buffer empty
             #
-            ab_pipeline.producer_tail(ab_producer_state)
+            if cutlass.const_expr(not self.short_pipeline):
+                ab_pipeline.producer_tail(ab_producer_state)
 
         #
         # Specialized MMA warp
@@ -1273,7 +1328,10 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
             #
             # Persistent tile scheduling loop
             #
-            work_tile = tile_sched.initial_work_tile_info()
+            if cutlass.const_expr(self.one_tile):
+                work_tile = utils.WorkTileInfo((bidx, bidy, bidz), cutlass.Boolean(True))
+            else:
+                work_tile = tile_sched.initial_work_tile_info()
             ab_consumer_state = pipeline.make_pipeline_state(
                 pipeline.PipelineUserType.Consumer, self.num_ab_stage
             )
@@ -1315,7 +1373,7 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
                 #
                 # Wait for accumulator buffer empty
                 #
-                if is_leader_cta:
+                if is_leader_cta and not self.short_pipeline:
                     acc_pipeline.producer_acquire(acc_producer_state)
 
                 tCtSFB_mma = tCtSFB
@@ -1334,9 +1392,8 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
                         dtype=self.sf_dtype,
                     )
                     tCtSFB_mma = cute.make_tensor(shifted_ptr, tCtSFB_layout)
-                elif cutlass.const_expr(self.cta_tile_shape_mnk[1] == 64):
-                    # Move in increments of 64 columns of SFB
-                    offset = cutlass.Int32((mma_tile_coord_mnl[1] % 2) * 2)
+                elif cutlass.const_expr(self.cta_tile_shape_mnk[1] < 128 and not self.panel_scales):
+                    offset = cutlass.Int32((mma_tile_coord_mnl[1] * self.cta_tile_shape_mnk[1] % 128) // 32)
                     shifted_ptr = cute.recast_ptr(
                         acc_tmem_ptr
                         + self.num_accumulator_tmem_cols
@@ -1354,7 +1411,7 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
                 #
                 # Mma mainloop
                 #
-                for k_tile in range(k_tile_cnt):
+                for k_tile in cutlass.range(k_tile_cnt, unroll=self.resident_stages or self.k_unroll):
                     if is_leader_cta:
                         # Conditionally wait for AB buffer full
                         iket.range_push("wait_ab_ready")
@@ -1408,20 +1465,21 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
                                 tCtSFB_mma[sf_kblock_coord].iterator,
                             )
 
-                            cute.gemm(
-                                tiled_mma,
-                                tCtAcc,
-                                tCrA[kblock_coord],
-                                tCrB[kblock_coord],
-                                tCtAcc,
-                            )
+                            # The final TMA load zero-fills the K tail. Suppress
+                            # entire MMA instructions that only consume those zeros.
+                            if cutlass.const_expr(self.tail_kblocks):
+                                if k_tile < k_tile_cnt - 1 or kblock_idx < self.tail_kblocks:
+                                    cute.gemm(tiled_mma, tCtAcc, tCrA[kblock_coord], tCrB[kblock_coord], tCtAcc)
+                            else:
+                                cute.gemm(tiled_mma, tCtAcc, tCrA[kblock_coord], tCrB[kblock_coord], tCtAcc)
 
                             # Enable accumulate on tCtAcc after first kblock
                             tiled_mma.set(tcgen05.Field.ACCUMULATE, True)
 
                         iket.range_pop()
                         # Async arrive AB buffer empty
-                        ab_pipeline.consumer_release(ab_consumer_state)
+                        if cutlass.const_expr(not self.resident_stages):
+                            ab_pipeline.consumer_release(ab_consumer_state)
 
                     # Peek (try_wait) AB buffer full for k_tile = k_tile + 1
                     ab_consumer_state.advance()
@@ -1447,6 +1505,8 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
                     work_tile = tile_sched.get_current_work()
                     clc.consumer_release(schedule_read)
                     schedule_read.advance()
+                elif cutlass.const_expr(self.one_tile):
+                    work_tile = utils.WorkTileInfo((bidx, bidy, bidz), cutlass.Boolean(False))
                 else:
                     tile_sched.advance_to_next_work()
                     work_tile = tile_sched.get_current_work()
@@ -1454,7 +1514,8 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
             #
             # Wait for accumulator buffer empty
             #
-            acc_pipeline.producer_tail(acc_producer_state)
+            if cutlass.const_expr(not self.short_pipeline):
+                acc_pipeline.producer_tail(acc_producer_state)
         #
         # Specialized epilogue warps
         #
@@ -1488,6 +1549,10 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
                 epi_tidx, tCtAcc_base, tCgC, epi_tile, use_2cta_instrs
             )
 
+            if cutlass.const_expr(self.direct_store):
+                direct_tiles = self.direct_part(raw_c, thr_mma, tiled_copy_t2r, tidx, epi_tile)
+                direct_coords = self.direct_part(cute.make_identity_tensor(raw_c.shape), thr_mma, tiled_copy_t2r, tidx, epi_tile)
+
             tTR_rC = cute.make_rmem_tensor(tTR_rAcc.shape, self.c_dtype)
             tiled_copy_r2s, tRS_rC, tRS_sC = self.epilog_smem_copy_and_partition(
                 tiled_copy_t2r, tTR_rC, epi_tidx, sC
@@ -1503,7 +1568,10 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
             #
             # Persistent tile scheduling loop
             #
-            work_tile = tile_sched.initial_work_tile_info()
+            if cutlass.const_expr(self.one_tile):
+                work_tile = utils.WorkTileInfo((bidx, bidy, bidz), cutlass.Boolean(True))
+            else:
+                work_tile = tile_sched.initial_work_tile_info()
             acc_consumer_state = pipeline.make_pipeline_state(
                 pipeline.PipelineUserType.Consumer, self.num_acc_stage
             )
@@ -1571,6 +1639,8 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
                 subtile_cnt = cute.size(tTR_tAcc.shape, mode=[3])
                 if cutlass.const_expr(self.dynamic_schedule):
                     num_prev_subtiles = completed_tiles * subtile_cnt
+                elif cutlass.const_expr(self.one_tile):
+                    num_prev_subtiles = 0
                 else:
                     num_prev_subtiles = tile_sched.num_tiles_executed * subtile_cnt
                 iket.range_push("writeback")
@@ -1609,39 +1679,57 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
                     #
                     # Convert to C type
                     #
-                    acc_vec = tiled_copy_r2s.retile(tTR_rAcc).load()
-                    acc_vec = epilogue_op(acc_vec.to(self.c_dtype))
-                    tRS_rC.store(acc_vec)
+                    if cutlass.const_expr(self.direct_store):
+                        dest = direct_tiles[(None, None, None, real_subtile_idx, *mma_tile_coord_mnl)]
+                        coord = direct_coords[(None, None, None, real_subtile_idx, *mma_tile_coord_mnl)]
+                        tTR_rC.store(tTR_rAcc.load().to(self.c_dtype))
+                        if cutlass.const_expr(raw_c.shape[0] % self.mma_tiler[0] == 0 and raw_c.shape[1] % self.mma_tiler[1] == 0):
+                            cute.autovec_copy(tTR_rC, dest)
+                        else:
+                            for i in cutlass.range_constexpr(cute.size(tTR_rC)):
+                                if coord[i][0] < raw_c.shape[0] and coord[i][1] < raw_c.shape[1]:
+                                    dest[i] = tTR_rC[i]
+                    else:
+                        acc_vec = tiled_copy_r2s.retile(tTR_rAcc).load()
+                        acc_vec = epilogue_op(acc_vec.to(self.c_dtype))
+                        tRS_rC.store(acc_vec)
 
-                    #
-                    # Store C to shared memory
-                    #
-                    c_buffer = (num_prev_subtiles + subtile_idx) % self.num_c_stage
-                    cute.copy(
-                        tiled_copy_r2s,
-                        tRS_rC,
-                        tRS_sC[(None, None, None, c_buffer)],
-                    )
-                    # Fence and barrier to make sure shared memory store is visible to TMA store
-                    cute.arch.fence_proxy(
-                        "async.shared",
-                        space="cta",
-                    )
-                    self.epilog_sync_barrier.arrive_and_wait()
-
-                    #
-                    # TMA store C to global memory
-                    #
-                    if warp_idx == self.epilog_warp_id[0]:
+                        #
+                        # Store C to shared memory
+                        #
+                        c_buffer = (num_prev_subtiles + subtile_idx) % self.num_c_stage
                         cute.copy(
-                            tma_atom_c,
-                            bSG_sC[(None, c_buffer)],
-                            bSG_gC[(None, real_subtile_idx)],
+                            tiled_copy_r2s,
+                            tRS_rC,
+                            tRS_sC[(None, None, None, c_buffer)],
                         )
                         # Fence and barrier to make sure shared memory store is visible to TMA store
-                        c_pipeline.producer_commit()
-                        c_pipeline.producer_acquire()
-                    self.epilog_sync_barrier.arrive_and_wait()
+                        cute.arch.fence_proxy(
+                            "async.shared",
+                            space="cta",
+                        )
+                        self.epilog_sync_barrier.arrive_and_wait()
+
+                        #
+                        # TMA store C to global memory
+                        #
+                        if warp_idx == self.epilog_warp_id[0]:
+                            cute.copy(
+                                tma_atom_c,
+                                bSG_sC[(None, c_buffer)],
+                                bSG_gC[(None, real_subtile_idx)],
+                                cache_policy=tma_cache_hint(self.store_cache),
+                            )
+                            # Fence and barrier to make sure shared memory store is visible to TMA store
+                            c_pipeline.producer_commit()
+                            if cutlass.const_expr(self.pipelined_store):
+                                # At the next rendezvous, the stage after the next
+                                # one must already be safe for the writers to reuse.
+                                cute.arch.cp_async_bulk_wait_group(min(7, self.num_c_stage - 2), read=True)
+                            else:
+                                c_pipeline.producer_acquire()
+                        if cutlass.const_expr(not self.pipelined_store):
+                            self.epilog_sync_barrier.arrive_and_wait()
 
                 #
                 iket.range_pop()
@@ -1660,6 +1748,8 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
                     work_tile = tile_sched.get_current_work()
                     clc.consumer_release(schedule_read)
                     schedule_read.advance()
+                elif cutlass.const_expr(self.one_tile):
+                    work_tile = utils.WorkTileInfo((bidx, bidy, bidz), cutlass.Boolean(False))
                 else:
                     tile_sched.advance_to_next_work()
                     work_tile = tile_sched.get_current_work()
@@ -1675,594 +1765,33 @@ class Sm100BlockScaledPersistentDenseGemmKernel:
             #
             c_pipeline.producer_tail()
 
-    def mainloop_s2t_copy_and_partition(
-        self,
-        sSF: cute.Tensor,
-        tSF: cute.Tensor,
-    ) -> Tuple[cute.TiledCopy, cute.Tensor, cute.Tensor]:
-        """
-        Make tiledCopy for smem to tmem load for scale factor tensor, then use it to partition smem memory (source) and tensor memory (destination).
-
-        :param sSF: The scale factor tensor in smem
-        :type sSF: cute.Tensor
-        :param tSF: The scale factor tensor in tmem
-        :type tSF: cute.Tensor
-
-        :return: A tuple containing (tiled_copy_s2t, tCsSF_compact_s2t, tCtSF_compact_s2t) where:
-            - tiled_copy_s2t: The tiled copy operation for smem to tmem load for scale factor tensor(s2t)
-            - tCsSF_compact_s2t: The partitioned scale factor tensor in smem
-            - tSF_compact_s2t: The partitioned scale factor tensor in tmem
-        :rtype: Tuple[cute.TiledCopy, cute.Tensor, cute.Tensor]
-        """
-        # (MMA, MMA_MN, MMA_K, STAGE)
-        tCsSF_compact = cute.filter_zeros(sSF)
-        # (MMA, MMA_MN, MMA_K)
-        tCtSF_compact = cute.filter_zeros(tSF)
-
-        # Make S2T CopyAtom and tiledCopy
-        copy_atom_s2t = cute.make_copy_atom(
-            tcgen05.Cp4x32x128bOp(self.cta_group),
-            self.sf_dtype,
-        )
-        tiled_copy_s2t = tcgen05.make_s2t_copy(copy_atom_s2t, tCtSF_compact)
-        thr_copy_s2t = tiled_copy_s2t.get_slice(0)
-
-        # ((ATOM_V, REST_V), Rest_Tiler, MMA_MN, MMA_K, STAGE)
-        tCsSF_compact_s2t_ = thr_copy_s2t.partition_S(tCsSF_compact)
-        # ((ATOM_V, REST_V), Rest_Tiler, MMA_MN, MMA_K, STAGE)
-        tCsSF_compact_s2t = tcgen05.get_s2t_smem_desc_tensor(
-            tiled_copy_s2t, tCsSF_compact_s2t_
-        )
-        # ((ATOM_V, REST_V), Rest_Tiler, MMA_MN, MMA_K)
-        tCtSF_compact_s2t = thr_copy_s2t.partition_D(tCtSF_compact)
-
-        return tiled_copy_s2t, tCsSF_compact_s2t, tCtSF_compact_s2t
-
-    def epilog_tmem_copy_and_partition(
-        self,
-        tidx: cutlass.Int32,
-        tAcc: cute.Tensor,
-        gC_mnl: cute.Tensor,
-        epi_tile: cute.Tile,
-        use_2cta_instrs: Union[cutlass.Boolean, bool],
-    ) -> Tuple[cute.TiledCopy, cute.Tensor, cute.Tensor]:
-        """
-        Make tiledCopy for tensor memory load, then use it to partition tensor memory (source) and register array (destination).
-
-        :param tidx: The thread index in epilogue warp groups
-        :type tidx: cutlass.Int32
-        :param tAcc: The accumulator tensor to be copied and partitioned
-        :type tAcc: cute.Tensor
-        :param gC_mnl: The global tensor C
-        :type gC_mnl: cute.Tensor
-        :param epi_tile: The epilogue tiler
-        :type epi_tile: cute.Tile
-        :param use_2cta_instrs: Whether use_2cta_instrs is enabled
-        :type use_2cta_instrs: bool
-
-        :return: A tuple containing (tiled_copy_t2r, tTR_tAcc, tTR_rAcc) where:
-            - tiled_copy_t2r: The tiled copy operation for tmem to register copy(t2r)
-            - tTR_tAcc: The partitioned accumulator tensor
-            - tTR_rAcc: The accumulated tensor in register used to hold t2r results
-        :rtype: Tuple[cute.TiledCopy, cute.Tensor, cute.Tensor]
-        """
-        # Make tiledCopy for tensor memory load
-        copy_atom_t2r = sm100_utils.get_tmem_load_op(
-            self.cta_tile_shape_mnk,
-            self.c_layout,
-            self.c_dtype,
-            self.acc_dtype,
-            epi_tile,
-            use_2cta_instrs,
-        )
-        # (EPI_TILE_M, EPI_TILE_N, EPI_M, EPI_N, STAGE)
-        tAcc_epi = cute.flat_divide(
-            tAcc[((None, None), 0, 0, None)],
-            epi_tile,
-        )
-        # (EPI_TILE_M, EPI_TILE_N)
-        tiled_copy_t2r = tcgen05.make_tmem_copy(
-            copy_atom_t2r, tAcc_epi[(None, None, 0, 0, 0)]
-        )
-
-        thr_copy_t2r = tiled_copy_t2r.get_slice(tidx)
-        # (T2R, T2R_M, T2R_N, EPI_M, EPI_M, STAGE)
-        tTR_tAcc = thr_copy_t2r.partition_S(tAcc_epi)
-
-        # (EPI_TILE_M, EPI_TILE_N, EPI_M, EPI_N, RestM, RestN, RestL)
-        gC_mnl_epi = cute.flat_divide(
-            gC_mnl[((None, None), 0, 0, None, None, None)], epi_tile
-        )
-        # (T2R, T2R_M, T2R_N, EPI_M, EPI_N, RestM, RestN, RestL)
-        tTR_gC = thr_copy_t2r.partition_D(gC_mnl_epi)
-        # (T2R, T2R_M, T2R_N)
-        tTR_rAcc = cute.make_rmem_tensor(
-            tTR_gC[(None, None, None, 0, 0, 0, 0, 0)].shape, self.acc_dtype
-        )
-        return tiled_copy_t2r, tTR_tAcc, tTR_rAcc
-
-    def epilog_smem_copy_and_partition(
-        self,
-        tiled_copy_t2r: cute.TiledCopy,
-        tTR_rC: cute.Tensor,
-        tidx: cutlass.Int32,
-        sC: cute.Tensor,
-    ) -> Tuple[cute.TiledCopy, cute.Tensor, cute.Tensor]:
-        """
-        Make tiledCopy for shared memory store, then use it to partition register array (source) and shared memory (destination).
-
-        :param tiled_copy_t2r: The tiled copy operation for tmem to register copy(t2r)
-        :type tiled_copy_t2r: cute.TiledCopy
-        :param tTR_rC: The partitioned accumulator tensor
-        :type tTR_rC: cute.Tensor
-        :param tidx: The thread index in epilogue warp groups
-        :type tidx: cutlass.Int32
-        :param sC: The shared memory tensor to be copied and partitioned
-        :type sC: cute.Tensor
-        :type sepi: cute.Tensor
-
-        :return: A tuple containing (tiled_copy_r2s, tRS_rC, tRS_sC) where:
-            - tiled_copy_r2s: The tiled copy operation for register to smem copy(r2s)
-            - tRS_rC: The partitioned tensor C (register source)
-            - tRS_sC: The partitioned tensor C (smem destination)
-        :rtype: Tuple[cute.TiledCopy, cute.Tensor, cute.Tensor]
-        """
-        copy_atom_r2s = sm100_utils.get_smem_store_op(
-            self.c_layout, self.c_dtype, self.acc_dtype, tiled_copy_t2r
-        )
-        tiled_copy_r2s = cute.make_tiled_copy_D(copy_atom_r2s, tiled_copy_t2r)
-        # (R2S, R2S_M, R2S_N, PIPE_D)
-        thr_copy_r2s = tiled_copy_r2s.get_slice(tidx)
-        tRS_sC = thr_copy_r2s.partition_D(sC)
-        # (R2S, R2S_M, R2S_N)
-        tRS_rC = tiled_copy_r2s.retile(tTR_rC)
-        return tiled_copy_r2s, tRS_rC, tRS_sC
-
-    def epilog_gmem_copy_and_partition(
-        self,
-        tidx: cutlass.Int32,
-        atom: Union[cute.CopyAtom, cute.TiledCopy],
-        gC_mnl: cute.Tensor,
-        epi_tile: cute.Tile,
-        sC: cute.Tensor,
-    ) -> Tuple[cute.CopyAtom, cute.Tensor, cute.Tensor]:
-        """Make tiledCopy for global memory store, then use it to:
-        partition shared memory (source) and global memory (destination) for TMA store version.
-
-        :param tidx: The thread index in epilogue warp groups
-        :type tidx: cutlass.Int32
-        :param atom: The copy_atom_c to be used for TMA store version, or tiled_copy_t2r for none TMA store version
-        :type atom: cute.CopyAtom or cute.TiledCopy
-        :param gC_mnl: The global tensor C
-        :type gC_mnl: cute.Tensor
-        :param epi_tile: The epilogue tiler
-        :type epi_tile: cute.Tile
-        :param sC: The shared memory tensor to be copied and partitioned
-        :type sC: cute.Tensor
-
-        :return: A tuple containing (tma_atom_c, bSG_sC, bSG_gC) where:
-            - tma_atom_c: The TMA copy atom
-            - bSG_sC: The partitioned shared memory tensor C
-            - bSG_gC: The partitioned global tensor C
-        :rtype: Tuple[cute.CopyAtom, cute.Tensor, cute.Tensor]
-        """
-        # (EPI_TILE_M, EPI_TILE_N, EPI_M, EPI_N, RestM, RestN, RestL)
-        gC_epi = cute.flat_divide(
-            gC_mnl[((None, None), 0, 0, None, None, None)], epi_tile
-        )
-
-        tma_atom_c = atom
-        sC_for_tma_partition = cute.group_modes(sC, 0, 2)
-        gC_for_tma_partition = cute.group_modes(gC_epi, 0, 2)
-        # ((ATOM_V, REST_V), EPI_M, EPI_N)
-        # ((ATOM_V, REST_V), EPI_M, EPI_N, RestM, RestN, RestL)
-        bSG_sC, bSG_gC = cpasync.tma_partition(
-            tma_atom_c,
-            0,
-            cute.make_layout(1),
-            sC_for_tma_partition,
-            gC_for_tma_partition,
-        )
-        return tma_atom_c, bSG_sC, bSG_gC
-
-    @staticmethod
-    def _compute_stages(
-        tiled_mma: cute.TiledMma,
-        mma_tiler_mnk: Tuple[int, int, int],
-        a_dtype: Type[cutlass.Numeric],
-        b_dtype: Type[cutlass.Numeric],
-        epi_tile: cute.Tile,
-        c_dtype: Type[cutlass.Numeric],
-        c_layout: utils.LayoutEnum,
-        sf_dtype: Type[cutlass.Numeric],
-        sf_vec_size: int,
-        smem_capacity: int,
-        occupancy: int,
-    ) -> Tuple[int, int, int]:
-        """Computes the number of stages for A/B/C operands based on heuristics.
-
-        :param tiled_mma: The tiled MMA object defining the core computation.
-        :type tiled_mma: cute.TiledMma
-        :param mma_tiler_mnk: The shape (M, N, K) of the MMA tiler.
-        :type mma_tiler_mnk: tuple[int, int, int]
-        :param a_dtype: Data type of operand A.
-        :type a_dtype: type[cutlass.Numeric]
-        :param b_dtype: Data type of operand B.
-        :type b_dtype: type[cutlass.Numeric]
-        :param epi_tile: The epilogue tile shape.
-        :type epi_tile: cute.Tile
-        :param c_dtype: Data type of operand C (output).
-        :type c_dtype: type[cutlass.Numeric]
-        :param c_layout: Layout enum of operand C.
-        :type c_layout: utils.LayoutEnum
-        :param sf_dtype: Data type of Scale factor.
-        :type sf_dtype: type[cutlass.Numeric]
-        :param sf_vec_size: Scale factor vector size.
-        :type sf_vec_size: int
-        :param smem_capacity: Total available shared memory capacity in bytes.
-        :type smem_capacity: int
-        :param occupancy: Target number of CTAs per SM (occupancy).
-        :type occupancy: int
-
-        :return: A tuple containing the computed number of stages for:
-                 (ACC stages, A/B operand stages, C stages)
-        :rtype: tuple[int, int, int]
-        """
-        # ACC stages
-        num_acc_stage = 1 if mma_tiler_mnk[1] == 256 else 2
-
-        # Default C stages
-        num_c_stage = 2
-
-        # Calculate smem layout and size for one stage of A, B, SFA, SFB and C
-        a_smem_layout_stage_one = sm100_utils.make_smem_layout_a(
-            tiled_mma,
-            mma_tiler_mnk,
-            a_dtype,
-            1,  # a tmp 1 stage is provided
-        )
-        b_smem_layout_staged_one = sm100_utils.make_smem_layout_b(
-            tiled_mma,
-            mma_tiler_mnk,
-            b_dtype,
-            1,  # a tmp 1 stage is provided
-        )
-        sfa_smem_layout_staged_one = blockscaled_utils.make_smem_layout_sfa(
-            tiled_mma,
-            mma_tiler_mnk,
-            sf_vec_size,
-            1,  # a tmp 1 stage is provided
-        )
-        sfb_smem_layout_staged_one = blockscaled_utils.make_smem_layout_sfb(
-            tiled_mma,
-            mma_tiler_mnk,
-            sf_vec_size,
-            1,  # a tmp 1 stage is provided
-        )
-
-        c_smem_layout_staged_one = sm100_utils.make_smem_layout_epi(
-            c_dtype,
-            c_layout,
-            epi_tile,
-            1,
-        )
-
-        ab_bytes_per_stage = (
-            cute.size_in_bytes(a_dtype, a_smem_layout_stage_one)
-            + cute.size_in_bytes(b_dtype, b_smem_layout_staged_one)
-            + cute.size_in_bytes(sf_dtype, sfa_smem_layout_staged_one)
-            + cute.size_in_bytes(sf_dtype, sfb_smem_layout_staged_one)
-        )
-        mbar_helpers_bytes = 1024
-        c_bytes_per_stage = cute.size_in_bytes(c_dtype, c_smem_layout_staged_one)
-        c_bytes = c_bytes_per_stage * num_c_stage
-
-        # Calculate A/B/SFA/SFB stages:
-        # Start with total smem per CTA (capacity / occupancy)
-        # Subtract reserved bytes and initial C stages bytes
-        # Divide remaining by bytes needed per A/B/SFA/SFB stage
-        num_ab_stage = (
-            smem_capacity // occupancy - (mbar_helpers_bytes + c_bytes)
-        ) // ab_bytes_per_stage
-
-        # Refine epilogue stages:
-        # Calculate remaining smem after allocating for A/B/SFA/SFB stages and reserved bytes
-        # Add remaining unused smem to epilogue
-        num_c_stage += (
-            smem_capacity
-            - occupancy * ab_bytes_per_stage * num_ab_stage
-            - occupancy * (mbar_helpers_bytes + c_bytes)
-        ) // (occupancy * c_bytes_per_stage)
-
-        return num_acc_stage, num_ab_stage, num_c_stage
-
-    def _compute_grid(
-        self,
-        c: cute.Tensor,
-        cta_tile_shape_mnk: Tuple[int, int, int],
-        cluster_shape_mn: Tuple[int, int],
-        max_active_clusters: cutlass.Constexpr,
-    ) -> Tuple[utils.PersistentTileSchedulerParams, Tuple[int, int, int]]:
-        """Use persistent tile scheduler to compute the grid size for the output tensor C.
-
-        :param c: The output tensor C
-        :type c: cute.Tensor
-        :param cta_tile_shape_mnk: The shape (M, N, K) of the CTA tile.
-        :type cta_tile_shape_mnk: tuple[int, int, int]
-        :param cluster_shape_mn: Shape of each cluster in M, N dimensions.
-        :type cluster_shape_mn: tuple[int, int]
-        :param max_active_clusters: Maximum number of active clusters.
-        :type max_active_clusters: cutlass.Constexpr
-
-        :return: A tuple containing:
-            - tile_sched_params: Parameters for the persistent tile scheduler.
-            - grid: Grid shape for kernel launch.
-        :rtype: Tuple[utils.PersistentTileSchedulerParams, tuple[int, int, int]]
-        """
-        c_shape = cute.slice_(cta_tile_shape_mnk, (None, None, 0))
-        gc = cute.zipped_divide(c, tiler=c_shape)
-        num_ctas_mnl = gc[(0, (None, None, None))].shape
-        cluster_shape_mnl = (*cluster_shape_mn, 1)
-
-        if self.dynamic_schedule:
-            params = utils.ClcDynamicPersistentTileSchedulerParams(
-                num_ctas_mnl, cluster_shape_mnl, self.swizzle_size, self.raster_along_m,
-            )
-            return params, utils.ClcDynamicPersistentTileScheduler.get_grid_shape(params)
-
-        tile_sched_params = utils.PersistentTileSchedulerParams(
-            num_ctas_mnl, cluster_shape_mnl,
-            swizzle_size=self.swizzle_size, raster_along_m=self.raster_along_m,
-        )
-        grid = utils.StaticPersistentTileScheduler.get_grid_shape(
-            tile_sched_params, max_active_clusters
-        )
-
-        return tile_sched_params, grid
-
-    @staticmethod
-    def is_valid_dtypes_and_scale_factor_vec_size(
-        ab_dtype: Type[cutlass.Numeric],
-        sf_dtype: Type[cutlass.Numeric],
-        sf_vec_size: int,
-        c_dtype: Type[cutlass.Numeric],
-    ) -> bool:
-        """
-        Check if the dtypes and sf_vec_size are valid combinations
-
-        :param ab_dtype: The data type of the A and B operands
-        :type ab_dtype: Type[cutlass.Numeric]
-        :param sf_dtype: The data type of the scale factor
-        :type sf_dtype: Type[cutlass.Numeric]
-        :param sf_vec_size: The vector size of the scale factor
-        :type sf_vec_size: int
-        :param c_dtype: The data type of the output tensor
-        :type c_dtype: Type[cutlass.Numeric]
-
-        :return: True if the dtypes and sf_vec_size are valid, False otherwise
-        :rtype: bool
-        """
-        is_valid = True
-
-        # Check valid ab_dtype
-        if ab_dtype not in {
-            cutlass.Float4E2M1FN,
-            cutlass.Float8E5M2,
-            cutlass.Float8E4M3FN,
-        }:
-            is_valid = False
-
-        # Check valid sf_vec_size
-        if sf_vec_size not in {16, 32}:
-            is_valid = False
-
-        # Check valid sf_dtype
-        if sf_dtype not in {cutlass.Float8E8M0FNU, cutlass.Float8E4M3FN}:
-            is_valid = False
-
-        # Check valid sf_dtype and sf_vec_size combinations
-        if sf_dtype == cutlass.Float8E4M3FN and sf_vec_size == 32:
-            is_valid = False
-        if ab_dtype in {cutlass.Float8E5M2, cutlass.Float8E4M3FN} and sf_vec_size == 16:
-            is_valid = False
-
-        # Check valid c_dtype
-        if c_dtype not in {
-            cutlass.Float32,
-            cutlass.Float16,
-            cutlass.BFloat16,
-            cutlass.Float8E5M2,
-            cutlass.Float8E4M3FN,
-        }:
-            is_valid = False
-
-        return is_valid
-
-    @staticmethod
-    def is_valid_layouts(
-        ab_dtype: Type[cutlass.Numeric],
-        c_dtype: Type[cutlass.Numeric],
-        a_major: Literal["m", "k"],
-        b_major: Literal["n", "k"],
-        c_major: Literal["m", "n"],
-    ) -> bool:
-        """
-        Check if layouts and dtypes are valid combinations
-
-        :param ab_dtype: The data type of the A and B operands
-        :type ab_dtype: Type[cutlass.Numeric]
-        :param c_dtype: The data type of the output tensor
-        :type c_dtype: Type[cutlass.Numeric]
-        :param a_major: The major dimension of the A tensor
-        :type a_major: Literal["m", "k"]
-        :param b_major: The major dimension of the B tensor
-        :type b_major: Literal["n", "k"]
-        :param c_major: The major dimension of the C tensor
-        :type c_major: Literal["m", "n"]
-
-        :return: True if the layouts are valid, False otherwise
-        :rtype: bool
-        """
-        is_valid = True
-
-        if ab_dtype is cutlass.Float4E2M1FN and not (a_major == "k" and b_major == "k"):
-            is_valid = False
-        return is_valid
-
-    @staticmethod
-    def is_valid_mma_tiler_and_cluster_shape(
-        mma_tiler_mn: Tuple[int, int],
-        cluster_shape_mn: Tuple[int, int],
-    ) -> bool:
-        """
-        Check if the mma tiler and cluster shape are valid
-
-        :param mma_tiler_mn: The (M, N) shape of the MMA instruction tiler
-        :type mma_tiler_mn: Tuple[int, int]
-        :param cluster_shape_mn: The (ClusterM, ClusterN) shape of the CTA cluster
-        :type cluster_shape_mn: Tuple[int, int]
-
-        :return: True if the mma tiler and cluster shape are valid, False otherwise
-        :rtype: bool
-        """
-        is_valid = True
-        # Skip invalid mma tile shape
-        if mma_tiler_mn[0] not in [128, 256]:
-            is_valid = False
-        if mma_tiler_mn[1] not in [64, 128, 192, 256]:
-            is_valid = False
-        # Skip illegal cluster shape
-        if cluster_shape_mn[0] % (2 if mma_tiler_mn[0] == 256 else 1) != 0:
-            is_valid = False
-        # Skip invalid cluster shape
-        is_power_of_2 = lambda x: x > 0 and (x & (x - 1)) == 0
-        if (
-            cluster_shape_mn[0] * cluster_shape_mn[1] > 16
-            or cluster_shape_mn[0] <= 0
-            or cluster_shape_mn[1] <= 0
-            # Special cluster shape check for scale factor multicasts.
-            # Due to limited size of scale factors, we can't multicast among more than 4 CTAs.
-            or cluster_shape_mn[0] > 4
-            or cluster_shape_mn[1] > 4
-            or not is_power_of_2(cluster_shape_mn[0])
-            or not is_power_of_2(cluster_shape_mn[1])
-        ):
-            is_valid = False
-        return is_valid
-
-    @staticmethod
-    def is_valid_tensor_alignment(
-        m: int,
-        n: int,
-        k: int,
-        l: int,
-        ab_dtype: Type[cutlass.Numeric],
-        c_dtype: Type[cutlass.Numeric],
-        a_major: Literal["m", "k"],
-        b_major: Literal["n", "k"],
-        c_major: Literal["m", "n"],
-    ) -> bool:
-        """
-        Check if the tensor alignment is valid
-
-        :param m: The number of rows in the A tensor
-        :type m: int
-        :param n: The number of columns in the B tensor
-        :type n: int
-        :param k: The number of columns in the A tensor
-        :type k: int
-        :param l: The number of columns in the C tensor
-        :type l: int
-        :param ab_dtype: The data type of the A and B operands
-        :type ab_dtype: Type[cutlass.Numeric]
-        :param c_dtype: The data type of the output tensor
-        :type c_dtype: Type[cutlass.Numeric]
-        :param a_major: The major axis of the A tensor
-        :type a_major: Literal["m", "k"]
-        :param b_major: The major axis of the B tensor
-        :type b_major: Literal["n", "k"]
-        :param c_major: The major axis of the C tensor
-        :type c_major: Literal["m", "n"]
-
-        :return: True if the problem shape is valid, False otherwise
-        :rtype: bool
-        """
-        is_valid = True
-
-        def check_contigous_16B_alignment(dtype, is_mode0_major, tensor_shape):
-            major_mode_idx = 0 if is_mode0_major else 1
-            num_major_elements = tensor_shape[major_mode_idx]
-            num_contiguous_elements = 16 * 8 // dtype.width
-            return num_major_elements % num_contiguous_elements == 0
-
-        if (
-            not check_contigous_16B_alignment(ab_dtype, a_major == "m", (m, k, l))
-            or not check_contigous_16B_alignment(ab_dtype, b_major == "n", (n, k, l))
-            or not check_contigous_16B_alignment(c_dtype, c_major == "m", (m, n, l))
-        ):
-            is_valid = False
-        return is_valid
-
-    @staticmethod
-    def can_implement(
-        mnkl: Tuple[int, int, int, int],
-        ab_dtype: Type[cutlass.Numeric],
-        sf_dtype: Type[cutlass.Numeric],
-        c_dtype: Type[cutlass.Numeric],
-        a_major: Literal["m", "k"],
-        b_major: Literal["n", "k"],
-        c_major: Literal["m", "n"],
-        sf_vec_size: int,
-        mma_tiler_mn: Tuple[int, int],
-        cluster_shape_mn: Tuple[int, int],
-    ) -> bool:
-        """
-        Check if the gemm can be implemented
-
-        :param mnkl: The problem size as a tuple (M, N, K, L).
-        :type mnkl: Tuple[int, int, int, int]
-        :param ab_dtype: The data type of the A and B operands
-        :type ab_dtype: Type[cutlass.Numeric]
-        :param sf_dtype: The data type of the scale factor tensor
-        :type sf_dtype: Type[cutlass.Numeric]
-        :param a_major: The major axis of the A tensor
-        :type a_major: Literal["m", "k"]
-        :param b_major: The major axis of the B tensor
-        :type b_major: Literal["n", "k"]
-        :param c_major: The major axis of the C tensor
-        :type c_major: Literal["m", "n"]
-        :param sf_vec_size: The vector size
-        :type sf_vec_size: int
-        :param c_dtype: The data type of the output tensor
-        :type c_dtype: Type[cutlass.Numeric]
-        :param mma_tiler_mn: The (M, N) shape of the MMA instruction tiler
-        :type mma_tiler_mn: Tuple[int, int]
-        :param cluster_shape_mn: The (ClusterM, ClusterN) shape of the CTA cluster
-        :type cluster_shape_mn: Tuple[int, int]
-        :return: True if the gemm can be implemented, False otherwise
-        :rtype: bool
-        """
-        # Unpack parameters
-        m, n, k, l = mnkl
-        can_implement = True
-        # Skip unsupported types
-        if not Sm100BlockScaledPersistentDenseGemmKernel.is_valid_dtypes_and_scale_factor_vec_size(
-            ab_dtype, sf_dtype, sf_vec_size, c_dtype
-        ):
-            can_implement = False
-        # Skip unsupported layouts
-        if not Sm100BlockScaledPersistentDenseGemmKernel.is_valid_layouts(
-            ab_dtype, c_dtype, a_major, b_major, c_major
-        ):
-            can_implement = False
-        # Skip invalid mma tile shape and cluster shape
-        if not Sm100BlockScaledPersistentDenseGemmKernel.is_valid_mma_tiler_and_cluster_shape(
-            mma_tiler_mn, cluster_shape_mn
-        ):
-            can_implement = False
-        # Skip illegal problem shape for load/store alignment
-        if not Sm100BlockScaledPersistentDenseGemmKernel.is_valid_tensor_alignment(
-            m, n, k, l, ab_dtype, c_dtype, a_major, b_major, c_major
-        ):
-            can_implement = False
-        return can_implement
+            if cutlass.const_expr(self.fused):
+                # The epilogue warps collectively publish one FP32 tile. Only the
+                # last partition consumes it, with no waiting for unscheduled CTAs.
+                self.epilog_sync_barrier.arrive_and_wait()
+                counter = counters + bidx + bidy * cute.arch.grid_dim()[0]
+                arrival = cute.make_tensor(storage.last_arrival.data_ptr(), cute.make_layout(1))
+                result = cute.make_tensor(final, cute.make_layout(raw_c.shape[0] * raw_c.shape[1]))
+                if tidx == 0:
+                    previous = cute.arch.atomic_add(counter, cutlass.Int32(1), sem="acq_rel", scope="gpu")
+                    arrival[0] = previous
+                self.epilog_sync_barrier.arrive_and_wait()
+                if arrival[0] == self.split_k - 1:
+                    rows = min(self.mma_tiler[0], raw_c.shape[0])
+                    cols = min(self.mma_tiler[1], raw_c.shape[1])
+                    for step in cutlass.range(cute.ceil_div(rows * cols, 128)):
+                        offset = step * 128 + tidx
+                        if cutlass.const_expr(self.swap_ab):
+                            r, c = bidx * self.mma_tiler[0] + offset % rows, bidy * self.mma_tiler[1] + offset // rows
+                        else:
+                            r, c = bidx * self.mma_tiler[0] + offset // cols, bidy * self.mma_tiler[1] + offset % cols
+                        if offset < rows * cols and r < raw_c.shape[0] and c < raw_c.shape[1]:
+                            total = cutlass.Float32(0)
+                            for plane in cutlass.range_constexpr(self.split_k):
+                                total += raw_c[r, c, plane]
+                            if cutlass.const_expr(self.swap_ab):
+                                result[c * raw_c.shape[0] + r] = cutlass.BFloat16(total)
+                            else:
+                                result[r * raw_c.shape[1] + c] = cutlass.BFloat16(total)
+                    if tidx == 0:
+                        cute.arch.atomic_exch(counter, cutlass.Int32(0), sem="release", scope="gpu")

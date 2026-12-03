@@ -1,129 +1,17 @@
 """Prepare references and time a single batched benchmark on B200."""
 
-import importlib.util
-from importlib.metadata import PackageNotFoundError, version
-import ctypes
-from pathlib import Path
-import shutil
 import re
-import traceback
 import subprocess
+import sys
+import traceback
+from pathlib import Path
 from time import monotonic
 
-from lab import save_json
+from lab import read_json, save_json
+from lab.errors import ValidationFailure
 from modal_runner.image import app, attention_app, attention_image, gpu, volume
 from modal_runner.timing import distinct_inputs, measure
-
-
-class ValidationFailure(ValueError):
-    pass
-
-
-def load_kernel(folder):
-    spec = importlib.util.spec_from_file_location(
-        "kernel_under_test", folder / "kernel.py"
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.build
-
-
-def prepare(op, case, reference=True, compact=False):
-    if op == "gemm":
-        from kernels.common.inputs import gemm_inputs, grouped_inputs
-
-        if "M_list" in case:
-            import torch
-
-            x = grouped_inputs(case)
-            ref = torch.cat([g.a_bf16.float() @ g.b_bf16.float().T for g in x.experts]) if reference else None
-            return x, ref
-
-        x = gemm_inputs(case, compact=compact)
-        ref = x.a_bf16.float() @ x.b_bf16.float().T if reference else None
-        return x, ref
-    from kernels.attention.inputs import (
-        prepare as prepare_attention,
-        reference as reference_attention,
-    )
-
-    x = prepare_attention(case)
-    return x, reference_attention(case, x) if reference else None
-
-
-def verify(output, reference, op, *, atol=None, rtol=0.009, relative_l2=None, metrics=None):
-    import torch
-
-    if output.shape != reference.shape:
-        raise ValidationFailure(f"输出形状 {output.shape} 与参考 {reference.shape} 不一致")
-    output = output.float()
-    reference = reference.float()
-    error = (output - reference).abs()
-    max_error = float(error.max())
-    if atol is None:
-        atol = 0.025 if op == "gemm" else 0.01
-    limit = atol + reference.abs() * rtol
-    if not torch.isfinite(error).all():
-        raise ValidationFailure("输出出现 NaN 或 Inf")
-    if metrics is not None:
-        metrics["max_abs_error"] = max_error
-        if op == "attn":
-            dot = torch.dot(output.flatten(), reference.flatten())
-            cosine = dot / (output.norm() * reference.norm()).clamp_min(1e-12)
-            metrics["cosine_similarity"] = float(cosine.clamp(-1, 1))
-    if relative_l2 is not None or metrics is not None:
-        relative_error = float(error.norm() / reference.norm().clamp_min(1e-12))
-        if metrics is not None:
-            metrics["relative_l2_error"] = relative_error
-        if relative_l2 is not None and relative_error > relative_l2:
-            raise ValidationFailure(f"精度校验失败，相对 L2 误差 {relative_error:.6g}")
-    if (error > limit).any():
-        raise ValidationFailure(f"精度校验失败，最大绝对误差 {max_error:.6g}")
-    return max_error
-
-
-def initialize(folder, plan, source):
-    folder.mkdir(parents=True)
-    save_json(folder / "plan.json", plan)
-    if source:
-        (folder / "kernel.py").write_bytes(source)
-    snapshot = folder / "source"
-    snapshot.mkdir()
-    modules = ["kernels", "baselines", "modal_runner"]
-    if (Path(__file__).resolve().parents[1] / "integration").is_dir():
-        modules.append("integration")
-    for name in modules:
-        shutil.copytree(
-            Path(__file__).resolve().parents[1] / name,
-            snapshot / name,
-            ignore=shutil.ignore_patterns("__pycache__"),
-        )
-    (folder / "gpu.txt").write_text(subprocess.check_output(["nvidia-smi"], text=True))
-    packages = {}
-    for name in (
-        "torch",
-        "triton",
-        "nvidia-cutlass-dsl",
-        "cuda-bindings",
-        "flashinfer-python",
-        "flash-attn-4",
-        "nvidia-cudnn-frontend",
-        "nvidia-cudnn-cu12",
-    ):
-        try:
-            packages[name] = version(name)
-        except PackageNotFoundError:
-            pass
-    cublaslt = Path("/opt/lab/libcublaslt_lab.so")
-    if cublaslt.is_file():
-        try:
-            runtime_version = ctypes.CDLL(str(cublaslt)).cublasLtGetVersion
-            runtime_version.restype = ctypes.c_size_t
-            runtime_version.argtypes = []
-            packages["cublaslt_version"] = runtime_version()
-        except (OSError, AttributeError) as error:
-            packages["cublaslt_version_error"] = str(error)
-    save_json(folder / "environment.json", packages)
+from modal_runner.worker import initialize, load_kernel, prepare, verify
 
 
 def benchmark(folder, plan):
@@ -133,7 +21,7 @@ def benchmark(folder, plan):
     policy = plan["benchmark_policy"]
     flush = torch.zeros(policy["l2_flush_bytes"], device="cuda", dtype=torch.uint8)
     op = plan["op"]
-    from baselines.common import Unavailable
+    from lab.errors import Unavailable
 
     if op == "gemm":
         from baselines.gemm_baselines import baselines_for
@@ -145,7 +33,7 @@ def benchmark(folder, plan):
         case_dtype = case["dtype"] if op == "gemm" else "custom"
         print(f"{case['id']} · {case_dtype}", flush=True)
         compact = op == "gemm" and (
-            getattr(build_user, "compact_inputs", False) or plan.get("compare_v2")
+            getattr(build_user, "compact_inputs", False)
         )
         inputs, ref = prepare(op, case, compact=compact)
         padded = inputs
@@ -164,27 +52,14 @@ def benchmark(folder, plan):
             for name, build in getattr(build_user, "comparisons", ())
             if not candidate_filters or any(pattern in name.casefold() for pattern in candidate_filters)
         )
-        if plan.get("compare_v2") and plan["kernel"] != "gemm_v2":
-            from kernels.gemm.gemm_v2 import build
-
-            user.append(("gemm_v2", "对照实现", case_dtype, build))
-            if plan["kernel"] == "gemm_v3" and case["id"].startswith(("G3_", "G5_")):
-                from kernels.gemm.gemm_v3 import build_prefill_256x128
-
-                user.append(("gemm_v3 · 256×128 / 2×1", "对照实现", case_dtype, build_prefill_256x128))
-        if plan.get("compare_v1"):
-            from kernels.gemm.gemm_v1 import build, build_online_pad
-
-            if build_user and plan["kernel"] != "gemm_v1":
-                user.append(("gemm_v1", "对照实现", case_dtype, build))
-            if padded.k_storage != case["K"]:
-                user.append(
-                    ("gemm_v1 · 在线补齐激活", "对照实现", case_dtype, build_online_pad)
-                )
         ready, skipped, failed = [], [], []
         slots = {}
         independent = {}
         for name, kind, dtype, build in [*user, *baseline]:
+            reason = plan.get("rejected_layouts", {}).get(case["id"], {}).get(name)
+            if reason:
+                skipped.append(dict(name=name, reason=reason))
+                continue
             print(f"  {name}", flush=True)
             metrics = {} if op == "attn" else None
             try:
@@ -214,6 +89,8 @@ def benchmark(folder, plan):
                     metrics["independent_quantized"] = quantized
                 if precision_failures:
                     raise ValidationFailure(" / ".join(precision_failures))
+                if getattr(launch, "layout", {}).get("pdl"):
+                    metrics = dict(metrics or {}, pdl_order=verify_pdl_order(launch, operands, ref))
                 if hasattr(launch, "verify_selection"):
                     metrics.update(launch.verify_selection())
             except Unavailable as exc:
@@ -252,7 +129,7 @@ def benchmark(folder, plan):
             save_json(folder / "bench.json", results)
             empty_cases.append(f"{case['id']} ({case_dtype})")
             continue
-        telemetry = measure(ready, flush, policy)
+        telemetry = measure(ready, flush, policy, paired_graph=op == "gemm" and case_dtype == "nvfp4" and "M_list" not in case)
         rows = []
         for row, launch, _ in ready:
             row["k_storage"] = (
@@ -273,12 +150,119 @@ def benchmark(folder, plan):
         raise ValueError("没有可用实现的场景：" + ", ".join(empty_cases))
 
 
+def verify_pdl_order(launch, operands, reference):
+    """Replay opposite writers to one output before accepting an overlapping launch."""
+    from dataclasses import replace
+
+    import torch
+
+    from modal_runner.timing import capture_sequence
+
+    zero_launch = launch.with_inputs(replace(operands, a=torch.zeros_like(operands.a)))
+    for sequence, expected in (((launch, zero_launch), torch.zeros_like(reference)), ((zero_launch, launch), reference)):
+        graph = capture_sequence(torch, sequence)
+        for _ in range(4):
+            graph.replay()
+            verify(operands.out, expected, "gemm")
+    return "same output, opposite writers, both graph orders, 4 replays each"
+
+
+def probe_candidate(folder, index):
+    """Probe experimental launch layouts in an independent CUDA context."""
+    plan = read_json(folder / "plan.json")
+    name, builder = load_kernel(folder).comparisons[index]
+    results = {}
+    for case in plan["scenarios"]:
+        from lab.errors import Unavailable
+
+        try:
+            inputs, reference = prepare("gemm", case, compact=True)
+            launch = builder(case, inputs, folder / "probes" / str(index) / case["id"])
+            inputs.out.fill_(float("nan"))
+            verify(launch(), reference, "gemm")
+            results[case["id"]] = None
+        except Unavailable as exc:
+            results[case["id"]] = str(exc)
+        except Exception as exc:
+            results[case["id"]] = f"{type(exc).__name__}: {exc}"
+            save_json(folder / f"probe_{index}.json", results)
+            print(f"{name}: {results}", flush=True)
+            # Device faults can invalidate all subsequent launches in this process.
+            return
+        save_json(folder / f"probe_{index}.json", results)
+
+
+def probe_layouts(folder, plan):
+    rejected = {}
+    for index, (name, builder) in enumerate(getattr(load_kernel(folder), "comparisons", ())):
+        if not getattr(builder, "probe_layout", False):
+            continue
+        log = folder / f"probe_{index}.log"
+        with log.open("w") as output:
+            try:
+                proc = subprocess.run([sys.executable, "-m", "modal_runner.remote_bench", str(folder), str(index)],
+                                      stdout=output, stderr=subprocess.STDOUT, timeout=60)
+                termination = f"exit {proc.returncode}"
+            except subprocess.TimeoutExpired:
+                termination = "60s timeout"
+        path = folder / f"probe_{index}.json"
+        checked = read_json(path) if path.exists() else {}
+        for case in plan["scenarios"]:
+            reason = checked.get(case["id"], f"Probe stopped before validation ({termination}, {log.name})")
+            if reason:
+                rejected.setdefault(case["id"], {})[name] = reason
+    return rejected
+
+
+def capture_after_bench(folder, plan, source):
+    if plan.get("ncu_after"):
+        from modal_runner.remote_profile import capture, case_profile
+
+        ncu_plan = dict(plan, tools=["ncu"], profile_baselines=[dict(dtype="nvfp4", name="cuBLASLt NVFP4")])
+        for case in plan["scenarios"]:
+            if case["id"] in plan["ncu_after"]:
+                target, child = case_profile(folder, ncu_plan, source, case)
+                capture(target, "ncu", child)
+
+
+def regression_batch(folder, plan, source):
+    """Preserve other cases and profiles if a holdout poisons its CUDA context."""
+    if not plan.get("ncu_after"):
+        benchmark(folder, plan)
+        return
+    groups, failures = [], []
+    for case in plan["scenarios"]:
+        target = folder / "cases" / case["id"]
+        target.mkdir(parents=True)
+        child = dict(plan, scenarios=[case])
+        save_json(target / "plan.json", child)
+        (target / "kernel.py").write_bytes(source)
+        with (target / "bench.log").open("w") as log:
+            proc = subprocess.run([sys.executable, "-m", "modal_runner.remote_bench", str(target), "bench"],
+                                  stdout=log, stderr=subprocess.STDOUT)
+        result = target / "bench.json"
+        if result.exists():
+            groups.extend(read_json(result))
+        if proc.returncode or not result.exists():
+            message = f"Worker process failed; see cases/{case['id']}/bench.log"
+            failures.append(message)
+            if not result.exists():
+                groups.append(dict(scenario=case, implementations=[], skipped=[],
+                                   failed=[dict(name=plan["kernel"], reason=message)]))
+        save_json(folder / "bench.json", groups)
+    capture_after_bench(folder, plan, source)
+    if failures:
+        raise RuntimeError(" / ".join(failures))
+
+
 def execute_bench(plan, source):
     folder = Path("/data") / plan["id"]
     started = monotonic()
     try:
         initialize(folder, plan, source)
-        benchmark(folder, plan)
+        if plan["custom"] and plan["op"] == "gemm":
+            plan = dict(plan, rejected_layouts=probe_layouts(folder, plan))
+        regression_batch(folder, plan, source)
         save_json(folder / "status.json", {"state": "passed"})
     except Exception as exc:
         save_json(folder / "status.json", {"state": "failed", "error": str(exc)})
@@ -294,6 +278,15 @@ def remote_bench(plan, source):
     execute_bench(plan, source)
 
 
+
 @attention_app.function(**{**gpu, "image": attention_image})
 def remote_attention_bench(plan, source):
     execute_bench(plan, source)
+
+
+if __name__ == "__main__":
+    folder = Path(sys.argv[1])
+    if sys.argv[2] == "bench":
+        benchmark(folder, read_json(folder / "plan.json"))
+    else:
+        probe_candidate(folder, int(sys.argv[2]))

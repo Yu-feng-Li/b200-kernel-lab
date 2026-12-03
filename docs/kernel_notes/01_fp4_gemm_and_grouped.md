@@ -1,42 +1,80 @@
-# FP4 GEMM 与 Grouped GEMM
+# FP4 Dense GEMM 与 Grouped GEMM 设计笔记
 
-入口 [gemm_v6](../../kernels/gemm/gemm_v6.py) 和 [grouped_gemm_v2](../../kernels/gemm/grouped_gemm_v2.py)。E2M1 输入配块缩放，FP32 累加、BF16 写回。G1 的逻辑 M=16，物理布局补到 32 行。G2 的 K=576 保持紧凑，数据尾块由 TMA 补零，18 个 MXFP4 Scale 组落在 20 槽布局。G6 的 8 路 Split-K 包含 FP32 归约。 [布局与回归][dense]
+相关实现：Dense FP4 统一入口 [kernels/gemm/dense.py](../../kernels/gemm/dense.py)（策略 [lab/gemm_policy.py](../../lab/gemm_policy.py)，编译绑定 [compile.py](../../kernels/gemm/compile.py)，内核引擎 [_blackwell.py](../../kernels/gemm/_blackwell.py) + [planning.py](../../kernels/gemm/planning.py) + [epilogue.py](../../kernels/gemm/epilogue.py)）；8 专家 Grouped GEMM 入口 [grouped.py](../../kernels/gemm/grouped.py) / [integration/grouped.py](../../integration/grouped.py)。
 
-## 白板流水
+输入采用 E2M1 与块缩放（NVFP4 为 E4M3/16，MXFP4 为 E8M0/32），FP32 累加、BF16 写回。数据沿 K 保持紧凑存储，非整除尾块由 TMA 硬件越界自动补零。
+
+## 1. 形状分派与路径划分
+
+[lab/gemm_policy.py](../../lab/gemm_policy.py) 根据逻辑 `(M, N, K)` 将工作负载分派到以下执行路径：
 
 ```text
-CLC / static scheduler -- tile ID --> TMA warp / MMA warp / epilogue
-
-GMEM A/B/SF -- TMA --> SMEM [AB slot] -- mbarrier AB ready --+
-                                                          v
-MMA warp          [AB ready] -- tcgen05.mma --> TMEM [ACC slot]
-                  [AB free]  <-- operand read done        | ACC ready
-                                                          v
-Epilogue warps   ACC TMEM --> registers --> SMEM -- TMA store --> GMEM
-                 +-- ACC free after reusable slice has been read
+                       ┌── M <= 128 (Decode 小 M / 短 K)
+                       │     Swap-AB + 窄 MMA tile (128×8..64) + Non-Persistent 单 tile
+                       │     短 K 常驻 SMEM + 跳过零尾块 + PDL (首次 TMA 前 wait)
+(M, N, K) ─▶ policy ───┼── M > 128 (Prefill / 宽 N / Peak)
+                       │     2-CTA 256×256 + 512列 TMEM 48列重叠双缓冲 (overlapping_accum)
+                       │     中 K: CLC + K4 展开 + 64列流水写回 + PDL
+                       │     长 K: CLC + N-major swizzle 16 + TMA L2 evict_last
+                       └── M_list (8 专家 Grouped MoE)
+                             Batched TMA + 128×192 CLC 动态调度 + 输出压紧
 ```
 
-**三处改动。**
+## 2. Decode 小 M / 短 K 路径（G1 / G2 / G6 与 7 个 Holdout）
 
-1. **G3 用 2-CTA 宽 tile。** K=5,120 只有 20 步。用 `256×256 / 2×1` 与重叠 ACC，把 NVFP4 的 **43.008 降至 38.912 µs**，同批追平 cuBLASLt。静态与 CLC 的同 tile 中位相同。 `256×128 / 2×1` 的两个独立 ACC 槽仍为 **43.008 µs**。历史 v2 的 IKET 等 ACC 占 **59.29%**，这是多条打点轨道的总时长比例。 [消融][g3-scan] · [历史轨迹][g3-old]
-2. **G5 用 CLC、N-major swizzle 和 TMA cache hint。** NVFP4 的 v4→v5 同批 NCU 中 L2 **73.32%→85.89%**，DRAM 读 **611.94→259.42 MB**。MXFP4 专项达到 **6,859.60 TFLOP/s**、Dense 峰值 **76.2%**。 [NCU][g5-ncu] · [专项][g5-bench]
-3. **G7 用 Batched TMA、CLC 和连续输出。** v1 已发射 `tcgen05.mma`，160 项由 148 个持久 CTA 处理，其中 12 个 CTA 做第二项。v2 用 `128×192` 产生 216 项并动态取任务，最后压紧 416 行。NVFP4 热 Graph 从 v1 的 **29.005** 降到 **12.702 µs**，逐专家 cuBLASLt **30.237 µs**。长专家优先与输入顺序分别为 **12.702 / 12.700 µs**，本形状的排序收益无法分辨。 [v1 PTX][g7-ptx] · [Events][g7-bench]
+早期版本采用固定 `128×128` 持久化调度与两阶段 Split-K（Triton 归约），在 G1（`16×5120×2304`）、G2（`128×5120×576`）、G6（`16×1024×5120`）的 NVFP4 冷轮转下分别为 cuBLASLt 的 **0.747× / 0.810× / 0.918×**。主要瓶颈包括：`tcgen05` 1-CTA 固定 `MMA_M=128` 导致的零行填充、40 CTA 造成的 SM 欠载（B200 共 148 SM）、二级归约 kernel 启动开销，以及短循环下持久化框架的固定成本。
 
-## Roofline 与小 M 追问
+当前实现引入四项改动：
+1. **Swap-AB（$D^T = B A^T$）**：将 `B (N×K)` 映射到 128 对齐的 MMA M 维，将小维度 `A (M×K)` 映射到窄 MMA N 维（按 `M` 选取 `8 / 16 / 32 / 64`），消除小 M 填充开销。
+2. **Non-Persistent 单 tile 分派（`one_tile=True`）**：小矩阵直接按 `blockIdx` 映射 CTA，省略持久化调度与 CLC warp；G2 由 40 CTA 提升至 80 CTA（`128×64`）。
+3. **短 K 常驻 SMEM 与零尾块裁剪**：对 `K ≤ 1024` 或 `M ≤ 16, K ≤ 2304` 保留全部输入 stage 在 SMEM（`resident=True`），在 `K % 256 == 128` 时使用 `K_tile=128` 并跳过补零后的多余 MMA（`trim_k_tail=True`）。
+4. **PDL（Programmatic Dependent Launch）**：允许后继启动提前初始化 CTA，并将依赖等待置于首次 TMA 读取前；反向写入顺序测试用于验证同地址写后读语义。
 
-`强度 = 逻辑 2MNK / 实测 DRAM 读写字节`。以本批 ~7.66 TB/s 和 9,000 TFLOP/s 估算转折约 **1,175 FLOP/B**。NCU replay 的耗时用于诊断，收益以独立 Events 为准。
+NVFP4 同批对照 cuBLASLt 结果（[完整报告与 NCU][v7-report]）：
 
-| 形状 | 定位与证据 |
-| --- | --- |
-| G1/G6 小 M，G2 短 K | NVFP4 逻辑强度约 **55 / 55 / 251 FLOP/B**（分别对应 G1/G6/G2，按有效 I/O）。M 小降低 MMA 有效行比例，K 短使 TMA、barrier、提交及写回开销难以摊薄。 |
-| G3 | **7,346 FLOP/B**，DRAM **0.61 TB/s**，SM 活跃 **83.92%**、Compute SOL **67.48%**、L2 **82.51%**。Long Scoreboard **79.15%**，表明依赖等待仍突出。 [NCU][g3-ncu] |
-| G4/G5 | G4 的宽 N 和短 K 适合专门的 tile；G5 NVFP4 的 **5,795 FLOP/B**、SM 活跃 **95.06%** 和 Compute SOL **90.65%** 更接近算力侧，Long Scoreboard **87.98%**。 [G4 对照][dense] · [G5 NCU][g5-ncu] |
-| G7 | 主 kernel 约 **178 FLOP/B**、**3.37 TB/s**、SM 活跃 **62.03%**、Tensor Active **27.34%**、Long Scoreboard **78.52%**。v1→v2 的额外 Shared Wavefront **388,080→0**；压紧另有一个 kernel。 [NCU][g7-ncu] |
+| 场景 | 逻辑形状 | 旧版 v4/v6 (`cold_slots`) | 当前 (`cold_slots`) | 当前 (`warm_graph`) | 交错热 Graph (`paired`) |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| G1 | 16 × 5,120 × 2,304 | 6.093 µs (0.747×) | **3.895 / 4.545 µs (1.167×)** | **2.844 / 3.274 µs (1.151×)** | 1.150× |
+| G2 | 128 × 5,120 × 576 | 4.321 µs (0.810×) | **3.164 / 3.520 µs (1.112×)** | **2.511 / 2.721 µs (1.083×)** | 1.076× |
+| G6 | 16 × 1,024 × 5,120 | 6.434 µs (0.918×) | **5.001 / 5.904 µs (1.181×)** | **4.179 / 4.842 µs (1.159×)** | 1.148× |
+| 7 个 Holdout | M = 1, 4, 8, 32, 48, 64, 96 | 0.74×–0.81× | **1.052× – 1.206×** | **1.015× – 1.229×** | 1.029× – 1.230× |
 
-**为什么小 M 跑不过或只能追平 cuBLASLt？** 单次冷缓存下 G1 的 v6 和库均为 **10.240 µs**。冷轮转对照中，G1/G2/G6 自研最快为 **6.093/4.321/6.434 µs**，库为 **4.549/3.501/5.904 µs**。减少冷访存和固定计时噪声后，填充、同步和小矩阵归约的成本仍在。Split-K 提高并行度，同时增加部分结果读写。现有证据支持这些自研开销与短任务的关系，cuBLASLt 内部算法仅能观察其实际派发符号。 [冷单次][dense] · [冷轮转][short]
+单 Kernel NCU 实测同样体现收益：G2 为 **6.112 µs（80 CTA，43 reg/thread，L2 命中 34.3%）** 对 cuBLASLt **6.560 µs（40 CTA，255 reg/thread，L2 命中 10.4%）**；G6 为 **8.224 µs（`128×16`，26 reg/thread）** 对 cuBLASLt **9.184 µs（`128×128`，255 reg/thread）**。
 
+## 3. Prefill / Peak 大矩阵流水线（G3 / G4 / G5）
+
+```text
+Warp 6 (CLC, rank 0) ── tile ID ──▶ TMA / MMA / Epilogue
+Warp 5 (TMA Load)    GMEM A/B/SF ── TMA ──▶ SMEM[AB ring] ── mbarrier AB ready ──┐
+                                                                                 ▼
+Warp 4 (MMA, leader) [AB ready] ── tcgen05.cp(SF) + tcgen05.mma ──▶ TMEM[ACC]
+                     [AB free]  ◀── operand read done                  │ ACC ready
+                                                                       ▼
+Warp 0–3 (Epilogue)  TMEM[ACC] ──▶ registers ──▶ BF16 ──▶ SMEM[sC] ── TMA store ──▶ GMEM
+                     └── 读完重叠区/尾片后提前 release ACC barrier
+```
+
+- **G3（4096×4608×5120）**：`K=5,120` 仅 20 步，主循环短、易受 Epilogue 阻塞（早期 v2 IKET 等 ACC 占 **59.29%**）。使用 2-CTA `256×256 / 2×1`，将 512 列 TMEM 划分为 Slot 0 `[0..255]`、Slot 1 `[208..463]`（共享 48 列重叠区）与 SF `[464..511]`（48 列），奇偶 tile 交替逆序/正序读取，读完重叠区即提前释放 `acc_pipeline`；叠加 K4 循环展开、64 列流水写回与 PDL 后，NVFP4 冷单次 **38.912 µs**（1.001× cuBLASLt），热 Graph **33.053 vs 33.555 µs（1.015×）**。[G3 消融][g3-scan] · [历史轨迹][g3-old] · [v7 报告][v7-report]
+- **G4（2048×32768×1024）**：短 K 宽 N 采用静态 2-CTA `256×256 / 2×1` + K2 展开 + PDL，NVFP4 热 Graph **38.112 vs 40.721 µs（1.068×）**；MXFP4 冷单次 **40.960 vs CUTLASS 55.360 µs（1.352×）**。[MXFP4 对照][dense]
+- **G5（8192×8192×16384）**：启用 CLC、N-major swizzle 16 与内联 PTX `L2::evict_last`（矩阵 A），同批 NVFP4 NCU 显示 L2 命中率由 **73.32% 升至 85.89%**，DRAM 读取由 **611.94 MB 降至 259.42 MB**；MXFP4 专项达到 **6,859.60 TFLOP/s（标称峰值 76.2%）**，NVFP4 热 Graph 达 **1.026×** cuBLASLt。[G5 NCU][g5-ncu] · [G5 专项][g5-bench]
+
+## 4. 8 专家 Grouped GEMM（G7）
+
+针对 8 专家非均匀行分布（`[16, 48, 8, 128, 32, 96, 24, 64]`，共 416 行），[grouped.py](../../kernels/gemm/grouped.py) 以 Batched TMA 与 `128×192` CLC 动态调度取代 Triton v1 和逐专家循环，最后执行输出压紧。额外 Shared Wavefront 由 **388,080 降至 0**，NVFP4 热 Graph 延迟由 v1 的 **29.005 µs** 降至 **12.700 µs**（逐专家 cuBLASLt 为 **30.237 µs**，**2.381×**）。[v1 PTX][g7-ptx] · [G7 实测][g7-bench] · [G7 NCU][g7-ncu]
+
+## 5. Roofline 定位摘要
+
+按实测 HBM 峰值 ~7.66 TB/s 与标称 Dense FP4 9,000 TFLOP/s 估算，转折点约 **1,175 FLOP/B**。
+
+| 场景 | 算术强度与定位 | NCU 指标摘要 |
+| :--- | :--- | :--- |
+| G1 / G6 / G2 | 有效逻辑强度约 **55 / 55 / 251 FLOP/B**（访存与启动延迟受限） | Swap-AB 与窄 tile 降低寄存器与无效读（G2 43 reg vs 库 255 reg，L2 命中 34.3% vs 10.4%）[v7 报告][v7-report] |
+| G3 | **7,346 FLOP/B**（算力侧，短 K 依赖等待突出） | DRAM 0.61 TB/s、SM 活跃 83.9%、Tensor Active 78.9%、Long Scoreboard 72.4% [G3 NCU][g3-ncu] · [v7 报告][v7-report] |
+| G5 | **5,795 FLOP/B**（算力受限） | SM 活跃 95.06%、Compute SOL 90.65%、L2 命中 85.89% [G5 NCU][g5-ncu] |
+| G7 | 主 kernel 约 **178 FLOP/B**（访存与专家不均受限） | 有效带宽 3.37 TB/s、SM 活跃 62.03%、额外 Shared Wavefront `388,080 → 0` [G7 NCU][g7-ncu] |
+
+[v7-report]: ../../artifacts/20261202T235033Z_gemm_gemm_v7_38d83f67/report.md
 [dense]: ../../artifacts/20261125T103444Z_gemm_gemm_v6_c7b01d3e/bench_metrics.json
-[short]: ../../artifacts/20261124T150958Z_gemm_gemm_v4_b9db1ff4/bench_metrics.json
 [g3-scan]: ../../artifacts/20261125T103308Z_gemm_gemm_v6_f6aca3be/bench_metrics.json
 [g3-old]: ../../artifacts/20261124T003012Z_gemm_gemm_v2_f5da72d4/iket_stats.json
 [g3-ncu]: ../../artifacts/20261125T103608Z_gemm_gemm_v6_b0e29674/ncu_metrics.json

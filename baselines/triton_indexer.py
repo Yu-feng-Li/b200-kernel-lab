@@ -4,7 +4,7 @@ import triton
 import triton.language as tl
 import torch
 
-from baselines.common import Unavailable
+from lab.errors import Unavailable
 
 
 @triton.jit

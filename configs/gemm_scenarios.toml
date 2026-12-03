@@ -63,3 +63,75 @@ M_list = [16, 48, 8, 128, 32, 96, 24, 64]
 dtype = "mxfp4"
 acc_dtype = "fp32"
 out_dtype = "bf16"
+
+[[scenario]]
+id = "D1_decode_holdout"
+M = 1
+N = 4096
+K = 4096
+dtype = "nvfp4"
+accumulator = "fp32"
+output = "bf16"
+
+[[scenario]]
+id = "D8_decode_holdout"
+M = 8
+N = 7168
+K = 2048
+dtype = "nvfp4"
+accumulator = "fp32"
+output = "bf16"
+
+[[scenario]]
+id = "D32_decode_holdout"
+M = 32
+N = 2048
+K = 4096
+dtype = "nvfp4"
+accumulator = "fp32"
+output = "bf16"
+
+[[scenario]]
+id = "D64_decode_holdout"
+M = 64
+N = 8192
+K = 768
+dtype = "nvfp4"
+accumulator = "fp32"
+output = "bf16"
+
+[[scenario]]
+id = "P8_narrow_tile_probe"
+M = 8
+N = 3072
+K = 1536
+dtype = "nvfp4"
+accumulator = "fp32"
+output = "bf16"
+
+[[scenario]]
+id = "H4_decode_holdout"
+M = 4
+N = 6144
+K = 3072
+dtype = "nvfp4"
+accumulator = "fp32"
+output = "bf16"
+
+[[scenario]]
+id = "H48_decode_holdout"
+M = 48
+N = 4096
+K = 896
+dtype = "nvfp4"
+accumulator = "fp32"
+output = "bf16"
+
+[[scenario]]
+id = "H96_decode_holdout"
+M = 96
+N = 6144
+K = 640
+dtype = "nvfp4"
+accumulator = "fp32"
+output = "bf16"

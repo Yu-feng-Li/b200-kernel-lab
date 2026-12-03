@@ -1,0 +1,57 @@
+{
+  "id": "20261203T002233Z_gemm_architecture_smoke_123cb6d4",
+  "op": "gemm",
+  "command": "bench",
+  "kernel": "architecture_smoke",
+  "custom": true,
+  "scenarios": [
+    {
+      "id": "G2_dsv41_moe_down_decode_tp4",
+      "M": 128,
+      "N": 5120,
+      "K": 576,
+      "dtype": "mxfp4",
+      "accumulator": "fp32",
+      "output": "bf16"
+    },
+    {
+      "id": "G2_dsv41_moe_down_decode_tp4",
+      "M": 128,
+      "N": 5120,
+      "K": 576,
+      "dtype": "nvfp4",
+      "accumulator": "fp32",
+      "output": "bf16"
+    },
+    {
+      "id": "G3_dsv41_moe_gate_up_prefill",
+      "M": 4096,
+      "N": 4608,
+      "K": 5120,
+      "dtype": "mxfp4",
+      "accumulator": "fp32",
+      "output": "bf16"
+    },
+    {
+      "id": "G3_dsv41_moe_gate_up_prefill",
+      "M": 4096,
+      "N": 4608,
+      "K": 5120,
+      "dtype": "nvfp4",
+      "accumulator": "fp32",
+      "output": "bf16"
+    }
+  ],
+  "tools": [],
+  "benchmark_policy": {
+    "seed": 41,
+    "warmup": 4,
+    "samples": 25,
+    "l2_flush_bytes": 201326592,
+    "order": "shuffled_interleaved",
+    "timing": "graph"
+  },
+  "baseline_filters": [
+    "cuBLASLt"
+  ]
+}

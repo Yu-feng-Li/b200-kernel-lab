@@ -1,20 +1,29 @@
 # B200 Kernel Lab
 
-面向 NVIDIA Blackwell 的低精度算子与集成实验。项目实现 Dense / Grouped FP4 GEMM、因果 Prefill、稀疏 Indexer 和共享 latent MLA Decode，并把后两者接入可捕获 CUDA Graph 的 PyTorch 单层前向。
+面向 NVIDIA Blackwell（B200 / SM100）的低精度算子实现、评测与 PyTorch 集成实验仓库。包含 Dense / Grouped FP4 GEMM、MXFP4 因果 Prefill、稀疏 Indexer、共享 latent MLA Decode，以及相应的多口径计时、NCU/IKET 剖析与离线分析工具。
 
-## 核心结果
+## 范围与现状
 
-单张 B200，固定种子合成输入。每行在指定批次、逻辑形状、格式和计时模式内选最短延迟的自研候选和库对照。倍率为库延迟除以自研延迟，大于 1 表示自研更快。Attention 跨精度对照各自标注输入格式，误差按自研和库的顺序列出。G5 峰值比例以项目使用的 Dense FP4 标称 9,000 TFLOP/s 为分母。
+- **Dense FP4 GEMM**（[kernels/gemm/dense.py](kernels/gemm/dense.py)）：统一支持 NVFP4 与 MXFP4。NVFP4 在 6 个主场景（G1–G6）和 7 个额外 Decode 形状（M = 1–96）上通过冷态与热 CUDA Graph 验收（1.015×–1.230× cuBLASLt NVFP4；交错热 Graph 下最低的 G3 为 0.993×–0.997×）；MXFP4 在 G5 达到 6,860 TFLOP/s（标称 9,000 TFLOP/s 的 76.2%）。
+- **Grouped FP4 GEMM**（[kernels/gemm/grouped.py](kernels/gemm/grouped.py)）：面向 8 专家非均匀 MoE Decode，采用 Batched TMA 与 CLC 调度，在热 Graph 下为逐专家 cuBLASLt 循环的 2.381×。
+- **稀疏 Attention 与单层集成**（[kernels/attention/](kernels/attention/)、[integration/decode_layer.py](integration/decode_layer.py)）：FP8 × MXFP4 Indexer 在 64K 上下文达到 FlashInfer FP8 的 1.581×，并与共享 latent MLA Decode 接入可捕获 CUDA Graph 的 PyTorch `custom_op` 单层前向。因果 Prefill（A1/A2）与裸 MLA（A3）当前仍慢于 FlashAttention-4 / cuDNN，性能差距及瓶颈记录在对应技术笔记中。
+- **评测与分层约束**：全部实现先过数值校验再计时，支持离线复核与本地看板；客户端与远端 GPU 代码通过静态 AST 测试（[tests/test_architecture.py](tests/test_architecture.py)）保持单向依赖与零客户端 CUDA 导入。
+
+## 基准结果
+
+单张 B200，固定种子合成输入。每行严格匹配同一批次、逻辑形状、格式与计时口径。倍率为 `库延迟 / 自研延迟`（大于 1.000× 表示自研耗时更短）。下表由 [scripts/build_readme_tables.py](scripts/build_readme_tables.py) 生成并通过 `--check` 防止文档漂移。
 
 <!-- benchmark-results:start -->
 | 场景 | 逻辑形状 | 格式 · 自研 / 库 | 口径 | 自研 µs | 最快库 µs | 倍率 | 误差 · 自研 / 库 | 批次 |
 | --- | --- | --- | --- | --- | --- | ---: | --- | --- |
-| G1 | 16 × 5,120 × 2,304 | NVFP4 | 冷轮转 | gemm_v4 **6.093** | cuBLASLt NVFP4 **4.549** | 0.747× | MaxAbs 1 / 1 | [数据](artifacts/20261124T150958Z_gemm_gemm_v4_b9db1ff4/bench_metrics.json) |
-| G2 | 128 × 5,120 × 576 | NVFP4 | 冷轮转 | gemm_v2 **4.321** | cuBLASLt NVFP4 **3.501** | 0.810× | MaxAbs 0.981 / 0.981 | [数据](artifacts/20261124T150958Z_gemm_gemm_v4_b9db1ff4/bench_metrics.json) |
-| G3 | 4,096 × 4,608 × 5,120 | NVFP4 | 冷单次 | gemm_v6 **38.912** | cuBLASLt NVFP4 **38.912** | 1.000× | MaxAbs 2 / 2 | [数据](artifacts/20261125T103444Z_gemm_gemm_v6_c7b01d3e/bench_metrics.json) |
-| G4 | 2,048 × 32,768 × 1,024 | MXFP4 | 冷单次 | gemm_v6 **40.960** | CUTLASS C++ MXFP4 · 1 CTA **55.360** | 1.352× | MaxAbs 0.5 / 0.5 | [数据](artifacts/20261125T103444Z_gemm_gemm_v6_c7b01d3e/bench_metrics.json) |
-| G5 | 8,192 × 8,192 × 16,384 | MXFP4 | 冷单次 | gemm_v5 · CLC N sw8 **320.576** | CUTLASS C++ MXFP4 · 256×192×256 / 2×1 **375.872** | 1.172× · 峰值 76.2% | MaxAbs 1.95 / 1.95 | [数据](artifacts/20261125T033432Z_gemm_gemm_v5_a7a270ce/bench_metrics.json) |
-| G6 | 16 × 1,024 × 5,120 | NVFP4 | 冷轮转 | gemm_v3 **6.434** | cuBLASLt NVFP4 **5.904** | 0.918× | MaxAbs 1.98 / 1.98 | [数据](artifacts/20261124T150958Z_gemm_gemm_v4_b9db1ff4/bench_metrics.json) |
+| G1 | 16 × 5,120 × 2,304 | NVFP4 | 热 Graph | gemm_v7 **2.844** | cuBLASLt NVFP4 **3.274** | 1.151× | MaxAbs 1 / 1 | [数据](artifacts/20261202T235033Z_gemm_gemm_v7_38d83f67/bench_metrics.json) |
+| G2 | 128 × 5,120 × 576 | NVFP4 | 热 Graph | gemm_v7 **2.511** | cuBLASLt NVFP4 **2.721** | 1.083× | MaxAbs 0.981 / 0.981 | [数据](artifacts/20261202T235033Z_gemm_gemm_v7_38d83f67/bench_metrics.json) |
+| G3 | 4,096 × 4,608 × 5,120 | NVFP4 | 热 Graph | gemm_v7 **33.053** | cuBLASLt NVFP4 **33.555** | 1.015× | MaxAbs 2 / 2 | [数据](artifacts/20261202T235033Z_gemm_gemm_v7_38d83f67/bench_metrics.json) |
+| G4 | 2,048 × 32,768 × 1,024 | NVFP4 | 热 Graph | gemm_v7 **38.112** | cuBLASLt NVFP4 **40.721** | 1.068× | MaxAbs 1 / 1 | [数据](artifacts/20261202T235033Z_gemm_gemm_v7_38d83f67/bench_metrics.json) |
+| G4 MX | 2,048 × 32,768 × 1,024 | MXFP4 | 冷单次 | gemm_v6 **40.960** | CUTLASS C++ MXFP4 · 1 CTA **55.360** | 1.352× | MaxAbs 0.5 / 0.5 | [数据](artifacts/20261125T103444Z_gemm_gemm_v6_c7b01d3e/bench_metrics.json) |
+| G5 | 8,192 × 8,192 × 16,384 | NVFP4 | 热 Graph | gemm_v7 **359.088** | cuBLASLt NVFP4 **368.336** | 1.026× | MaxAbs 4 / 4 | [数据](artifacts/20261202T235033Z_gemm_gemm_v7_38d83f67/bench_metrics.json) |
+| G5 MX | 8,192 × 8,192 × 16,384 | MXFP4 | 冷单次 | gemm_v5 · CLC N sw8 **320.576** | CUTLASS C++ MXFP4 · 256×192×256 / 2×1 **375.872** | 1.172× · 峰值 76.2% | MaxAbs 1.95 / 1.95 | [数据](artifacts/20261125T033432Z_gemm_gemm_v5_a7a270ce/bench_metrics.json) |
+| G6 | 16 × 1,024 × 5,120 | NVFP4 | 热 Graph | gemm_v7 **4.179** | cuBLASLt NVFP4 **4.842** | 1.159× | MaxAbs 1.98 / 1.98 | [数据](artifacts/20261202T235033Z_gemm_gemm_v7_38d83f67/bench_metrics.json) |
 | G7 | 416 × 5,120 × 2,304 · 8 专家 | NVFP4 | 热 Graph | Grouped v2 · 输入顺序 **12.700** | cuBLASLt NVFP4 · expert loop **30.237** | 2.381× | MaxAbs 1.92 / 1.92 | [数据](artifacts/20261125T104247Z_gemm_grouped_gemm_v2_e315cdfb/bench_metrics.json) |
 | A1 | B32 · H32/8 · D128 · 1,024 × 1,024 | MXFP4 QKV · FP8 P / FP8 | 冷单次 | Prefill v7 · 双 Q 头 **408.544** | FlashAttention-4 FP8 **230.496** | 0.564× | L2 1.846% / 1.842% | [数据](artifacts/20261125T113743Z_attn_mxfp4_prefill_v7_c732c61f/bench_metrics.json) |
 | A1_long | B2 · H32/8 · D128 · 4,096 × 4,096 | MXFP4 QKV · FP8 P / FP8 | 冷单次 | Prefill v7 · 双 Q 头 **340.000** | FlashAttention-4 FP8 **189.472** | 0.557× | L2 1.923% / 1.920% | [数据](artifacts/20261125T113743Z_attn_mxfp4_prefill_v7_c732c61f/bench_metrics.json) |
@@ -26,57 +35,108 @@
 | A3_layer | B4 · H64/1 · D512 · 4,096→512 · I32×128 · hidden 512 | FP8 Indexer · MXFP4 MLA / FP8 Indexer · BF16 MLA | 热 Graph | 投影 + Indexer v3 + MLA v5 **217.840** | Layer · shared Indexer v3 + FA4 BF16 **219.872** | 1.009× | L2 1.883% / 0.278% | [数据](artifacts/20261125T111232Z_attn_sparse_suite_v3_16b1ac5b/bench_metrics.json) |
 <!-- benchmark-results:end -->
 
-G4 和 G5 在同一批 NVFP4 冷单次测试中，`gemm_v6` 的中位数也略低于 cuBLASLt。G4 为 **43.008 µs 对 45.056 µs**，G5 为 **334.816 µs 对 340.000 µs**。主表的这两行采用 MXFP4，以覆盖该格式的库对照和 G5 的峰值专项。 [同批数据](artifacts/20261125T103444Z_gemm_gemm_v6_c7b01d3e/bench_metrics.json)
+补充说明：
+- **NVFP4 多口径与泛化记录**：同批次冷轮转下，G1 / G2 / G6 分别为 cuBLASLt 的 1.167× / 1.112× / 1.181×；7 个额外 Decode 形状（`D1/D8/D32/D64/H4/H48/H96`）在冷轮转与热 Graph 下位于 1.015×–1.230×。两次独立 B200 验收均通过 32 项门槛，交错热 Graph 下 G3 为 0.997× 与 0.993×。[完整报告与 NCU](artifacts/20261202T235033Z_gemm_gemm_v7_38d83f67/report.md) · [独立复测](artifacts/20261202T235045Z_gemm_gemm_v7_1ed6e503/report.md) · [实验记录](artifacts/20261202T235033Z_gemm_gemm_v7_38d83f67/experiments.md)
+- **统一入口回归**：重构后的 [kernels/gemm/dense.py](kernels/gemm/dense.py) 与冻结版在 G2/G3 的 NVFP4 与 MXFP4 四组对照中保持精度与延迟一致，cubin `.text.*` 段机器码逐字节相同。[回归数据](artifacts/20261203T002233Z_gemm_architecture_smoke_123cb6d4/bench_metrics.json)
+- **Grouped 与 Attention 说明**：G7 热 Graph 计入专家输出压紧；A3 裸算子在默认形状冷单次下快于 Cake，主表取更快的 FA4 BF16 对照；整层热 Graph 差异较小，随批次存在轻微波动。[G7 三口径](artifacts/20261125T104247Z_gemm_grouped_gemm_v2_e315cdfb/bench_metrics.json) · [A3 扫描](artifacts/20261125T110108Z_attn_sparse_suite_v3_cd69d14a/bench_metrics.json) · [整层复测](artifacts/20261125T110739Z_attn_sparse_suite_v3_3f356340/bench_metrics.json) · [A3 形状扫描图](docs/figures/a3_sweep.png)
 
-G7 在热 Graph 中计入专家输出压紧。A4 短形状的最快库对照是 Triton，长形状是 FlashInfer。A3 裸算子在默认形状的冷单次口径可超过 Cake，FA4 BF16 是该批更快的库对照。整层热 Graph 的小幅领先曾随批次波动，表中保留可复现的同批结果。 [G7 三口径](artifacts/20261125T104247Z_gemm_grouped_gemm_v2_e315cdfb/bench_metrics.json) · [A3 扫描](artifacts/20261125T110108Z_attn_sparse_suite_v3_cd69d14a/bench_metrics.json) · [整层独立复测](artifacts/20261125T110739Z_attn_sparse_suite_v3_3f356340/bench_metrics.json)
+## 设计笔记与算子入口
 
-## 本地复核与复现
+| 模块 | 入口 | 主要实现特点 | 技术笔记 |
+| :--- | :--- | :--- | :--- |
+| **Dense FP4 GEMM (Decode)** | [dense.py](kernels/gemm/dense.py) · [gemm_policy.py](lab/gemm_policy.py) | Swap-AB、窄 MMA tile（`128×8..64`）、Non-Persistent 单 tile、短 K 常驻 SMEM 与尾块裁剪、PDL（首次 TMA 前等待） | [01_fp4_gemm_and_grouped.md](docs/kernel_notes/01_fp4_gemm_and_grouped.md) |
+| **Dense FP4 GEMM (Prefill / Peak)** | [dense.py](kernels/gemm/dense.py) · [_blackwell.py](kernels/gemm/_blackwell.py) | 2-CTA `256×256`、512 列 TMEM 48 列重叠双缓冲、64 列流水写回、CLC 动态调度、N-major swizzle 与 TMA L2 cache hint | [01_fp4_gemm_and_grouped.md](docs/kernel_notes/01_fp4_gemm_and_grouped.md) |
+| **Grouped FP4 GEMM** | [grouped.py](kernels/gemm/grouped.py) · [integration/grouped.py](integration/grouped.py) | 8 专家 Batched TMA、CLC 动态取任务与连续输出压紧 | [01_fp4_gemm_and_grouped.md](docs/kernel_notes/01_fp4_gemm_and_grouped.md) |
+| **稀疏 Indexer** | [indexer.py](kernels/attention/indexer.py) | 原生 `tcgen05` FP8 Q × MXFP4 K、CTA 内多 tile 复用 Q/TMEM、双 ACC 槽提前释放 | [02_indexer_v3_and_mla_v5.md](docs/kernel_notes/02_indexer_v3_and_mla_v5.md) |
+| **共享 latent MLA & 单层** | [mla_decode.py](kernels/attention/mla_decode.py) · [decode_layer.py](integration/decode_layer.py) | V 复用 packed K、双组 Warp 并行 V-scale FP8 P 打包、自适应 Split-KV、`torch.library.custom_op` 与 CUDA Graph 捕获 | [02_indexer_v3_and_mla_v5.md](docs/kernel_notes/02_indexer_v3_and_mla_v5.md) |
 
-需要 Python 3.11+。仓库附带表格和算子笔记引用的轻量指标摘要及批次元数据。安装客户端依赖后，新克隆可以直接离线运行 `--check` 并预览看板。原始 `.ncu-rep`、`.pftrace` 和大体积编译产物保存在本地的 `artifacts/<run_id>/`，也可通过复现命令生成。脚本会对缺失数据、对照口径不匹配或 README 漂移返回错误。
+## 仓库结构
+
+依赖方向严格单向分层（由 [tests/test_architecture.py](tests/test_architecture.py) 检查）：
+
+```text
+Layer 4 (CLI / 执行 / 分析)   run.py ──▶ modal_runner/ (B200 bench / NCU / IKET / suites)
+                                │        local_analysis/ (离线指标与报告解析)
+                                └──────▶ dashboard/ (FastAPI + ECharts) · scripts/
+                                              │
+Layer 3 (PyTorch 集成)        integration/ ───┘  (custom_op · sparse_pipeline · decode_layer)
+                                  │
+Layer 2 (库基线)              baselines/         (cuBLASLt · CUTLASS C++ · FA4 · FlashInfer · cuDNN)
+                                  │
+Layer 1 (GPU 算子)            kernels/           (gemm/ · attention/ · common/)
+                                  │
+Layer 0 (共享契约，零 CUDA)    lab/               (异常定义 · 场景配置 · 静态形状策略)
+```
+
+| 路径 | 职责 |
+| :--- | :--- |
+| [lab/](lab/) | 客户端与 worker 共用的无 CUDA 契约：异常、场景加载、GEMM/MLA 静态分派策略 |
+| [configs/](configs/) | GEMM（G1–G7 + 7 Holdouts）与 Attention（A1–A4 / A3_layer）工作负载配置 |
+| [kernels/gemm/](kernels/gemm/) | `dense.py` / `grouped.py`、`compile.py`、`planning.py`、`epilogue.py`、`split_k.py`、`_blackwell.py`（历史版本在 `legacy/`） |
+| [kernels/attention/](kernels/attention/) | `indexer.py`、`mla_decode.py`、`prefill.py` 与公共布局/流水线模块（历史版本在 `legacy/`） |
+| [baselines/](baselines/) | C++ `cuBLASLt` / `CUTLASS MXFP4` 封装与 FA4 / FlashInfer / cuDNN 基线适配 |
+| [integration/](integration/) | PyTorch `custom_op`、FakeTensor、逐位对照与 CUDA Graph 单层验证 |
+| [modal_runner/](modal_runner/) | Modal B200 镜像构建、四口径计时、NCU/IKET 采集与集成评测套件 |
+| [local_analysis/](local_analysis/) & [dashboard/](dashboard/) | NCU/IKET 解析、吞吐/Roofline 计算与本地 Web 看板 |
+| [tests/](tests/) & [scripts/](scripts/) | 单元测试、依赖分层守卫、表格与门禁校验脚本、绘图脚本 |
+
+## 快速开始
+
+### 离线复核与本地看板（无需 GPU）
+
+需要 Python 3.11+。仓库已附带表格和笔记引用的轻量指标摘要与元数据，安装客户端依赖后即可离线复核并启动看板：
 
 ```bash
 python -m pip install -e .
 python run.py --help
 python -m unittest discover -s tests -v
 python scripts/build_readme_tables.py --check
-python run.py ui
+python scripts/report_nvfp4.py --check-warm
+python run.py ui   # http://127.0.0.1:8765/
 ```
 
-看板可按场景和时间切换批次，比较计时分布、NCU kernel 指标和 IKET 阶段统计。生成原始产物后，可下载 NCU 报告、预览单 CTA 时间线，或在 Perfetto 中查看完整轨迹。 [打开本地看板](http://127.0.0.1:8765/)
+看板支持按场景和批次浏览计时分布、NCU kernel 指标与 IKET 阶段统计；若本地已采集原始 `.ncu-rep` 或 `.pftrace`，可直接预览单 CTA 时间线或导入 Perfetto。
 
-以下命令会实际提交 Modal B200 作业，用于有算力额度时复现。环境版本与工作负载参数保存在各批次的 `environment.json` 和 `plan.json` 中。
+### Modal B200 复现
+
+以下命令会提交远程 Modal B200 作业，产物及源码快照回传至 `artifacts/<run_id>/`：
 
 ```bash
-python run.py bench --op gemm --kernel kernels/gemm/gemm_v6.py \
+# NVFP4 Dense GEMM 全场景 + 7 Holdouts + 同批三场景 NCU
+python run.py bench --op gemm --kernel kernels/gemm/dense.py \
+  --scenario G1,G2,G3,G4,G5,G6,D1,D8,D32,D64,H4,H48,H96 --format nvfp4 \
+  --baseline cuBLASLt --timing graph --ncu-after G2,G3,G6
+python scripts/report_nvfp4.py "artifacts/<run_id>" --check-warm
+
+# MXFP4 / NVFP4 大矩阵对照 CUTLASS 与 cuBLASLt
+python run.py bench --op gemm --kernel kernels/gemm/dense.py \
   --scenario G3,G5 --format all --timing single --baseline CUTLASS --baseline cuBLASLt
-python run.py bench --op gemm --kernel kernels/gemm/grouped_gemm_v2.py \
+
+# 8 专家 Grouped FP4 GEMM
+python run.py bench --op gemm --kernel integration/grouped.py \
   --scenario G7 --format nvfp4 --timing graph --baseline 'expert loop'
-python run.py bench --op attn --kernel kernels/attention/prefill_suite_v2.py \
+
+# Attention Prefill、稀疏解码链路与 MLA 剖析
+python run.py bench --op attn --kernel kernels/attention/prefill.py \
   --scenario A1,A1_long,A2 --timing single --baseline 'FlashAttention-4 FP8' --baseline 'cuDNN FP8 SDPA'
-python run.py bench --op attn --kernel kernels/attention/sparse_suite_v3.py \
+python run.py bench --op attn --kernel modal_runner/suites/sparse_suite_v3.py \
   --scenario A4_to_A3,A3_layer --timing graph
-python run.py profile --op attn --kernel kernels/attention/mla_decode_v5.py \
+python run.py profile --op attn --kernel kernels/attention/mla_decode.py \
   --scenario A3_v2 --tool all --profile-baseline 'FlashAttention-4 BF16'
 ```
 
-| 位置 | 工程入口 |
-| --- | --- |
-| [configs](configs/) 与 [run.py](run.py) | 场景、候选过滤、Modal 编译与本地回传 |
-| [kernels](kernels/) 与 [baselines](baselines/) | 算子、布局、量化参考，以及 cuBLASLt、CUTLASS、FA4、FlashInfer 和 cuDNN 适配 |
-| [integration](integration/) | PyTorch `custom_op`、FakeTensor、逐位对照和 CUDA Graph 重放 |
-| [modal_runner](modal_runner/)、[local_analysis](local_analysis/) 与 [dashboard](dashboard/) | CUDA Events、NCU/IKET 采集、指标计算和本地交互 |
+## 评测协议与口径
 
-## 计时、数值与 A3 版本
+- **计时模式**（[modal_runner/timing.py](modal_runner/timing.py)、[local_analysis/calc_metrics.py](local_analysis/calc_metrics.py)）：
+  - `cold_single`：每次测量前冲刷 192 MB L2 缓存，记录单次启动耗时。
+  - `cold_slots`：对短算子（< 50 µs）在同一事件区间内轮转独立输入地址至 ≥ 200 µs 后归一化，隔离 host 启动开销。
+  - `warm_graph`：分别捕获固定输入的 CUDA Graph 并重放。
+  - `warm_graph_paired`：自研与基线使用相同图长度，整组预热 ≥ 200 ms 后随机交错采样。
+- **算术口径**：GEMM 按逻辑 `2MNK`；因果 Prefill 按真实可见 token 对；Indexer 只计 QK。
+- **数值校验**（[modal_runner/worker.py](modal_runner/worker.py)、[kernels/attention/mla_reference.py](kernels/attention/mla_reference.py)）：先校验再计时。GEMM 按 `atol + rtol·|ref|` 判定；MLA 同时校验 FP32 相对 L2 ≤ 2% 及独立量化参考相对 L2 ≤ 2e−4。
+- **A3 测量边界**：`A3`（含兼容别名 `A3_v2`）仅测已选 latent KV 的 MLA Decode；`A4_to_A3` 计入 Indexer、Top-K 与 gather；`A3_layer` 计入 Q/KV/O 投影与缓存更新，并让 FA4 对照共用同一 Indexer。[场景配置](configs/attn_scenarios.toml) · [库适配](baselines/attn_baselines.py)
 
-- **计时。** 冷单次在计时区间前冲刷缓存，区间记录一次调用。冷轮转在同一事件区间依次运行独立地址，按调用数归一化，同组所有实现达到 200 µs 的样本目标才用于自动对照。热 Graph 重放已捕获的固定输入序列。表格直接取相应的 `timing_modes` 中位数。GEMM 按逻辑 `2MNK`，因果 Prefill 按真实可见 token 对，Indexer 的吞吐只计 QK。 [计时代码](modal_runner/timing.py) · [算术口径](local_analysis/calc_metrics.py)
-- **精度。** 先用各实现声明的逐元素容差校验，再计时。MLA v5 的形状扫描同时要求 FP32 相对 L2 ≤ 2% 和独立量化参考相对 L2 ≤ 2e−4。后者独立执行 FP8 概率舍入及 Split-KV 合并，排查低精度本身的误差与实现错误。GEMM 的 MaxAbs 是误差指标，是否通过由 `atol + rtol·|ref|` 决定。 [校验器](modal_runner/remote_bench.py) · [独立参考](kernels/attention/mla_reference.py)
-- **A3 测量版本。** `A3_v2`、`A3` 与原全长 ID 都解析到同一个 B64、D512、512 个已选 KV 的场景，历史文件仍用原 ID。v2 标志显式分离计时模式和双参考验证的当前比较协议。早期冷单次记录作为历史基线。旧版主中位、轮转主中位及 Graph 中位各自使用原始模式。 `A3_sweep` 继承该工作负载并扫描批大小与已选 KV 数量。 [配置](configs/attn_scenarios.toml) · [早期冷单次](artifacts/20261124T134639Z_attn_mla_decode_v2_9df14d36/bench_metrics.json) · [当前矩阵](artifacts/20261125T110108Z_attn_sparse_suite_v3_cd69d14a/bench_metrics.json)
-- **A3 测量边界与库。** 裸 A3 从已选 latent KV 开始。 `A4_to_A3` 增加 Indexer、Top-K 和 gather。 `A3_layer` 再包括 Q/KV/O 投影及缓存更新，并让 FA4 对照共用同一个 Indexer。Cake 使用 BF16 Q 和 NVFP4 KV，FA4 使用 BF16 absorbed MLA。Cake 的该版本在较长 KV 形状不支持的候选保留为缺测。两条集成链路和裸算子的延迟各自比较。 [库适配](baselines/attn_baselines.py) · [整层实现](integration/decode_layer.py) · [同批集成](artifacts/20261125T111232Z_attn_sparse_suite_v3_16b1ac5b/bench_metrics.json)
+## 许可与上游来源
 
-[查看 A3 形状扫描图](docs/figures/a3_sweep.png) · [绘图脚本](scripts/plot_mla_sweep.py) · [精读 FP4 GEMM 与 Grouped GEMM](docs/kernel_notes/01_fp4_gemm_and_grouped.md) · [精读 Indexer 与 MLA](docs/kernel_notes/02_indexer_v3_and_mla_v5.md)
-
-## 来源与个人贡献
-
-`_blackwell.py` 的持久化主循环派生自 NVIDIA CUTLASS 官方 CuTe DSL 块缩放 GEMM 示例，源码保留 BSD-3-Clause 声明。基于该底座，我实现了利用 TMA 越界补零的紧凑 K 尾块处理、小矩阵 Split-K、2-CTA tile / cluster 策略、CLC 调度和 TMA cache hint，并扩展到八专家 Batched TMA、按专家大小优先排程、输出压紧和 IKET 打点。CUTLASS C++ 基线也注明上游示例和固定提交。 [底座来源](kernels/gemm/SOURCE.md) · [基线来源](baselines/CUTLASS.md)
-
-Indexer、MLA Decode、MXFP4 Prefill、PyTorch 集成、三套计时和本地 NCU/IKET 分析由我独立编写，使用 CuTe DSL、Triton 和 PyTorch 提供的算子原语。第三方库作为显式标注的对照，前端图表采用保留许可声明的 ECharts。 [算子目录](kernels/attention/) · [整层验证](integration/test_custom_ops.py) · [ECharts 许可](dashboard/static/echarts-LICENSE.txt)
+- [kernels/gemm/_blackwell.py](kernels/gemm/_blackwell.py)、[planning.py](kernels/gemm/planning.py) 与 [epilogue.py](kernels/gemm/epilogue.py) 的 SM100 持久化主循环派生自 NVIDIA CUTLASS CuTe DSL 块缩放 GEMM 示例，文件内保留原始 BSD-3-Clause 许可声明；在此基础上扩展了 Swap-AB、窄 tile 非持久化分派、短 K 常驻 SMEM、PDL、64 列流水写回、CLC 调度、TMA L2 cache hint、Split-K 与 IKET 打点。CUTLASS C++ 基线同样标注上游示例与固定提交。[GEMM 来源说明](kernels/gemm/SOURCE.md) · [基线说明](baselines/CUTLASS.md)
+- Grouped Batched TMA、Indexer、MLA Decode、MXFP4 Prefill、PyTorch `custom_op` 集成、计时框架及本地分析工具使用 CuTe DSL、Triton 与 PyTorch 原语构建。前端可视化使用保留许可声明的 ECharts（[ECharts 许可](dashboard/static/echarts-LICENSE.txt)）。

@@ -1,2 +1,2 @@
-class Unavailable(Exception):
-    """A library is unavailable or reports an unsupported workload."""
+"""Compatibility import for archived plugins."""
+from lab.errors import Unavailable

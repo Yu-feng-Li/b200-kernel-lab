@@ -7,7 +7,7 @@ import triton
 import triton.language as tl
 from triton.tools.tensor_descriptor import TensorDescriptor
 
-from baselines.common import Unavailable
+from lab.errors import Unavailable
 
 
 @triton.jit
@@ -88,19 +88,29 @@ def cublaslt(case, x, output_dir, bits=16):
     ]
     lib.lt_create.restype = ptr
     lib.lt_error.restype = ct.c_char_p
-    lib.lt_run.argtypes = [ptr, ptr, ptr, ptr, ptr, size, ptr]
+    lib.lt_bind.argtypes = [integer, ptr, ptr]
+    lib.lt_bind.restype = ptr
+    lib.lt_unbind.argtypes = [ptr]
+    lib.lt_unbind.restype = None
+    lib.lt_run.argtypes = [ptr, ptr, ptr, ptr, ptr, ptr, size, ptr]
     lib.lt_destroy.argtypes = [ptr]
     lib.lt_destroy.restype = None
     workspace = torch.empty(32 * 1024**2, dtype=torch.uint8, device="cuda")
-    if bits == 4:
-        a, b, sa, sb = x.a, x.b, x.sa, x.sb
-    elif bits == 8:
-        # The decoded E2M1 values are exactly representable as E4M3 with scale 1.
-        a = x.a_bf16.to(torch.float8_e4m3fn)
-        b = x.b_bf16.to(torch.float8_e4m3fn)
-        sa, sb = torch.full_like(x.sa, 127), torch.full_like(x.sb, 127)
-    else:
-        a, b, sa, sb = x.a_bf16, x.b_bf16, None, None
+
+    def operands(x):
+        if bits == 4:
+            a, b, sa, sb = x.a, x.b, x.sa, x.sb
+        elif bits == 8:
+            # The decoded E2M1 values are exactly representable as E4M3 with scale 1.
+            a = x.a_bf16.to(torch.float8_e4m3fn)
+            b = x.b_bf16.to(torch.float8_e4m3fn)
+            sa, sb = torch.full_like(x.sa, 127), torch.full_like(x.sb, 127)
+        else:
+            a, b, sa, sb = x.a_bf16, x.b_bf16, None, None
+        return a, b, sa, sb
+
+    first = operands(x)
+    _, _, sa, sb = first
     plan = lib.lt_create(
         case["M"],
         case["N"],
@@ -114,24 +124,49 @@ def cublaslt(case, x, output_dir, bits=16):
     if plan is None:
         raise Unavailable(lib.lt_error().decode())
 
-    def launch():
-        _ = sa, sb  # Retain scale storage for the descriptor lifetime.
-        status = lib.lt_run(
-            plan,
-            a.data_ptr(),
-            b.data_ptr(),
-            x.out.data_ptr(),
-            workspace.data_ptr(),
-            workspace.numel(),
-            torch.cuda.current_stream().cuda_stream,
-        )
-        if status == 15:
-            raise Unavailable("cuBLASLt 报告 CUBLAS_STATUS_NOT_SUPPORTED")
-        if status:
-            raise RuntimeError(f"cuBLASLt 状态码 {status}")
-        return x.out
+    class PlanOwner:
+        pass
 
-    weakref.finalize(launch, lib.lt_destroy, plan)
+    owner = PlanOwner()
+    weakref.finalize(owner, lib.lt_destroy, plan)
+
+    def bind(x, tensors, desc):
+        a, b, sa, sb = tensors
+
+        def launch():
+            _ = owner, sa, sb  # Retain scale storage for the descriptor lifetime.
+            status = lib.lt_run(
+                plan, desc,
+                a.data_ptr(),
+                b.data_ptr(),
+                x.out.data_ptr(),
+                workspace.data_ptr(),
+                workspace.numel(),
+                torch.cuda.current_stream().cuda_stream,
+            )
+            if status == 15:
+                raise Unavailable("cuBLASLt 报告 CUBLAS_STATUS_NOT_SUPPORTED")
+            if status:
+                raise RuntimeError(f"cuBLASLt 状态码 {status}")
+            return x.out
+
+        if desc:
+            weakref.finalize(launch, lib.lt_unbind, desc)
+        return launch
+
+    def with_inputs(other):
+        tensors = operands(other)
+        sa, sb = tensors[2:]
+        desc = lib.lt_bind(bits, sa.data_ptr(), sb.data_ptr()) if sa is not None else None
+        if sa is not None and not desc:
+            raise Unavailable(lib.lt_error().decode())
+        return bind(other, tensors, desc)
+
+    launch = bind(x, first, None)
+    launch.with_inputs = with_inputs
+    launch.layout = dict(logical_shape=[case[k] for k in ("M", "N", "K")],
+                         physical_shape=[x.m_storage, case["N"], x.k_storage],
+                         backend="cuBLASLt", scheduler="library", epilogue="BF16")
     return launch
 
 

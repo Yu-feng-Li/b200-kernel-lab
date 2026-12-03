@@ -38,6 +38,8 @@ def parser():
             help="GEMM 输入格式。bench 的 all 在同批运行两种格式。",
         )
         if name == "bench":
+            cmd.add_argument("--ncu-after", metavar="SCENARIOS",
+                             help="在同一 NVFP4 GEMM worker 内采集指定场景及 cuBLASLt 对照")
             cmd.add_argument(
                 "--timing", choices=("single", "auto", "graph"), default="auto",
                 help="单次冷缓存、短算子自动轮转，或另测 CUDA Graph 热缓存",
@@ -49,15 +51,6 @@ def parser():
             cmd.add_argument(
                 "--candidate", action="append", default=[],
                 help="只运行名称包含指定文字的版本候选，可重复添加",
-            )
-            cmd.add_argument(
-                "--compare-v1",
-                action="store_true",
-                help="加入 CuTe v1 和 G2 在线激活补齐对照",
-            )
-            cmd.add_argument(
-                "--compare-v2", action="store_true",
-                help="加入 CuTe v2 对照，以及 v3 在 G3/G5 的 256×128 参数对照",
             )
         if name == "profile":
             cmd.add_argument("--tool", choices=("ncu", "iket", "all"), default="all")
@@ -98,6 +91,10 @@ def retrieve(run_id):
 
 
 def analyze(folder):
+    if (folder / "calibration" / "bench.json").exists():
+        analyze(folder / "calibration")
+    for case_folder in sorted((folder / "profiles").glob("*")):
+        analyze(case_folder)
     if (folder / "bench.json").exists():
         from local_analysis.calc_metrics import calculate
 
@@ -127,10 +124,8 @@ def main():
         cases = scenarios(args.op, args.scenario)
     except ValueError as exc:
         cli.error(str(exc))
-    compare_v1 = getattr(args, "compare_v1", False)
-    compare_v2 = getattr(args, "compare_v2", False)
-    if args.op != "gemm" and (args.format or compare_v1 or compare_v2):
-        cli.error("--format、--compare-v1 和 --compare-v2 仅适用于 GEMM")
+    if args.op != "gemm" and args.format:
+        cli.error("--format 仅适用于 GEMM")
     if args.dist != "packed":
         if args.op != "attn" or (args.command == "profile" and args.dist == "all"):
             cli.error("--dist 仅用于 Attention，profile 每次只采集一种分布")
@@ -147,11 +142,13 @@ def main():
         cases = [dict(case, dtype=dtype) for case in cases for dtype in formats]
     path = args.kernel
     if path is None and args.op == "gemm":
-        path = ROOT / "kernels/gemm/gemm_v1.py"
+        path = ROOT / "kernels/gemm/dense.py"
     if path and (not path.is_file() or path.suffix != ".py"):
         cli.error("核函数路径应指向 Python 文件")
-    if args.command == "profile" and (len(cases) != 1 or path is None):
+    if args.command == "profile" and path is None:
         cli.error("profile 需要一个具体场景及支持所选诊断工具的实现")
+    if args.command == "profile" and len(cases) > 1 and (args.op != "gemm" or args.tool != "ncu"):
+        cli.error("多场景 profile 使用 --op gemm --tool ncu")
     source = path.read_bytes() if path else b""
     compile(source, str(path), "exec")
     label = path.stem if path else "baselines"
@@ -166,7 +163,6 @@ def main():
         command=args.command,
         kernel=label,
         custom=bool(path),
-        compare_v1=compare_v1,
         scenarios=cases,
         tools=[],
         benchmark_policy=dict(
@@ -178,12 +174,21 @@ def main():
             timing=getattr(args, "timing", "single"),
         ),
     )
+    if getattr(args, "ncu_after", None):
+        if args.op != "gemm" or args.format != "nvfp4":
+            cli.error("--ncu-after requires --op gemm --format nvfp4")
+        try:
+            selected = scenarios(args.op, args.ncu_after)
+        except ValueError as exc:
+            cli.error(str(exc))
+        ids = [case["id"] for case in selected]
+        if not set(ids).issubset(case["id"] for case in cases):
+            cli.error("--ncu-after scenarios must be included in --scenario")
+        plan["ncu_after"] = ids
     if getattr(args, "baseline", []):
         plan["baseline_filters"] = args.baseline
     if getattr(args, "candidate", []):
         plan["candidate_filters"] = args.candidate
-    if compare_v2:
-        plan["compare_v2"] = True
     if args.command == "profile":
         multiple = bool(args.profile_baseline or args.profile_candidate)
         if multiple and args.tool == "iket":
