@@ -161,7 +161,7 @@ def capture(folder, name, plan):
     env = None
     if name == "ncu":
         case = plan["scenarios"][0]
-        dense_attention = case["id"].startswith(("A1_", "A2_", "A3_"))
+        dense_attention = case.get("operation") in ("attention", "decode_layer")
         index_scores = case.get("operation") == "index_scores"
         source_counters = (
             dense_attention or case["id"].startswith(("G3_", "G5_", "G7_"))

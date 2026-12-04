@@ -1,0 +1,60 @@
+{
+  "id": "20261203T233953Z_attn_mla_fp8_538ace5f",
+  "op": "attn",
+  "command": "bench",
+  "kernel": "mla_fp8",
+  "custom": true,
+  "scenarios": [
+    {
+      "id": "A3_fp8_latent_k512__gaussian",
+      "selector": "A3_fp8",
+      "measurement_revision": 3,
+      "B": 64,
+      "H_q": 64,
+      "H_kv": 1,
+      "S_q": 1,
+      "S_kv": 512,
+      "D_qk": 512,
+      "D_v": 512,
+      "kv_layout": "shared_latent",
+      "q_dtype": "fp8",
+      "kv_dtype": "fp8",
+      "p_dtype": "fp8",
+      "causal": false,
+      "operation": "attention",
+      "distribution": "gaussian"
+    },
+    {
+      "id": "A3_long_fp8_latent_k4096__gaussian",
+      "selector": "A3_long",
+      "measurement_revision": 3,
+      "B": 64,
+      "H_q": 64,
+      "H_kv": 1,
+      "S_q": 1,
+      "S_kv": 4096,
+      "D_qk": 512,
+      "D_v": 512,
+      "kv_layout": "shared_latent",
+      "q_dtype": "fp8",
+      "kv_dtype": "fp8",
+      "p_dtype": "fp8",
+      "causal": false,
+      "operation": "attention",
+      "distribution": "gaussian"
+    }
+  ],
+  "tools": [],
+  "benchmark_policy": {
+    "seed": 41,
+    "warmup": 4,
+    "samples": 25,
+    "l2_flush_bytes": 201326592,
+    "order": "shuffled_interleaved",
+    "timing": "graph"
+  },
+  "baseline_filters": [
+    "FlashInfer FP8 latent MLA",
+    "FlashAttention-4 BF16"
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "source": "ncu_metrics.json",
+  "launches": [
+    {
+      "name": "gemm_v7",
+      "kernel": "kernel_cutlass_kernel_kernelsgemm_blackwellSm100BlockScaledPersistentDenseGemmKernel_object_at__TiledMMA_ThrLayoutVMNK21111000_PermutationMNK____MMAAtom_ThrID21_ShapeMNK25625664_TVLayoutA_0",
+      "duration_ns": 37280.0,
+      "compute_sol": 68.10443114827129,
+      "dram_sol": 8.947391997706463,
+      "l2_hit": 73.22967884855916,
+      "tensor_active": 78.94474788498789,
+      "occupancy": 9.805693049263372,
+      "top_stalls": [
+        {
+          "name": "long_scoreboard",
+          "value": 72.366138702676
+        },
+        {
+          "name": "barrier",
+          "value": 10.460454155522562
+        },
+        {
+          "name": "wait",
+          "value": 5.004689124415842
+        },
+        {
+          "name": "short_scoreboard",
+          "value": 3.1057781122270174
+        },
+        {
+          "name": "mio_throttle",
+          "value": 0.8500959033478077
+        }
+      ]
+    },
+    {
+      "name": "cuBLASLt NVFP4",
+      "kernel": "nvjet_sm100_ootst_128x256_256x5_2x1_2cta_v_bz_Avec16UE4M3_Bvec16UE4M3_TNT",
+      "duration_ns": 36768.0,
+      "compute_sol": 69.4025492120117,
+      "dram_sol": 9.554931727126544,
+      "l2_hit": 75.3042363691379,
+      "tensor_active": 80.40959510004029,
+      "occupancy": 9.355249464094175,
+      "top_stalls": [
+        {
+          "name": "long_scoreboard",
+          "value": 70.96359194124955
+        },
+        {
+          "name": "wait",
+          "value": 6.910234405118515
+        },
+        {
+          "name": "short_scoreboard",
+          "value": 5.645642170537355
+        },
+        {
+          "name": "barrier",
+          "value": 2.8437983809652168
+        },
+        {
+          "name": "mio_throttle",
+          "value": 1.8675961623840258
+        }
+      ]
+    }
+  ]
+}

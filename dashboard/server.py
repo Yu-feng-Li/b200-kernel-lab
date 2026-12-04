@@ -1,14 +1,16 @@
 """Serve local artifact summaries and stream the original profiler files."""
 
+from hashlib import sha256
 from pathlib import Path
 import re
+import tomllib
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from dashboard.trace import preview
-from lab import ARTIFACTS, NCU_REPORTS, read_json
+from lab import ROOT, ARTIFACTS, NCU_REPORTS, read_json
 from local_analysis.calc_metrics import summarize
 from local_analysis.parse_ncu import apply_dense_fp4_peak
 
@@ -20,6 +22,7 @@ FILES = {
     *NCU_REPORTS,
     "iket.pftrace",
     "iket.trace.json",
+    "iket_preview.json",
     "ncu.log",
     "iket.log",
     "gpu.txt",
@@ -30,10 +33,19 @@ FILES = {
 }
 VIEW_FILES = {
     "bench": ("bench_metrics.json", "bench.json"),
-    "ncu": ("ncu_metrics.json", *NCU_REPORTS),
-    "iket": ("iket_stats.json", "iket.trace.json", "iket.pftrace"),
+    "ncu": ("ncu_metrics.json", "ncu_summary.json", *NCU_REPORTS),
+    "iket": ("iket_preview.json", "iket_stats.json", "iket.trace.json", "iket.pftrace"),
 }
 app = FastAPI(title="B200 Kernel Lab")
+# Relative ES module imports inherit the directory of the entry point.
+# Version the whole directory together so a refresh cannot mix two releases.
+digest = sha256()
+for asset in sorted(STATIC.iterdir()):
+    if asset.suffix in {".js", ".css", ".html"}:
+        digest.update(asset.name.encode())
+        digest.update(sha256(asset.read_bytes()).digest())
+ASSET_PATH = "/assets/" + digest.hexdigest()[:16]
+app.mount(ASSET_PATH, StaticFiles(directory=STATIC), name="dashboard_assets")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
@@ -47,11 +59,21 @@ def directory(run_id):
 
 @app.get("/", include_in_schema=False)
 def dashboard():
-    return FileResponse(STATIC / "index.html")
+    html = (STATIC / "index.html").read_text().replace("/static/", ASSET_PATH + "/")
+    return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/runs")
 def runs():
+    config = tomllib.loads((ROOT / "configs/attn_scenarios.toml").read_text())
+    pins = config["accepted_runs"]
+    accepted = {
+        **dict.fromkeys(("A4", "A4_long"), pins["indexer"]),
+        "A3_fp8": pins["mla"], "A3_long": pins["mla_long"], "A3_layer_fp8": pins["layer"],
+        "G7": "20261125T104247Z_gemm_grouped_gemm_v2_e315cdfb",
+        **dict.fromkeys(("G1", "G2", "G3", "G4", "G5", "G6", "D1", "D8", "D32", "D64",
+                         "H4", "H48", "H96"), "20261202T235033Z_gemm_gemm_v7_38d83f67"),
+    }
     data = []
     for path in sorted(ARTIFACTS.glob("*"), reverse=True):
         if RUN_ID.fullmatch(path.name) and (path / "plan.json").is_file():
@@ -60,12 +82,20 @@ def runs():
                 status = path / "status.json"
                 views = [view for view, names in VIEW_FILES.items()
                          if any((path / name).is_file() for name in names)]
-                state = "archived" if views or (path / "environment.json").is_file() else "running"
-                if status.is_file():
-                    state = read_json(status)["state"]
                 cases = plan["scenarios"]
                 op, command, kernel = (plan[key] for key in ("op", "command", "kernel"))
                 scenario_ids = [case["id"] for case in cases]
+                case_views = {key: list(views) for key in scenario_ids}
+                for metric in (path / "profiles").glob("*/ncu_*.json"):
+                    if metric.name not in ("ncu_metrics.json", "ncu_summary.json"):
+                        continue
+                    key = metric.parent.name
+                    if key in case_views and metric.resolve().is_relative_to(path.resolve()) and "ncu" not in case_views[key]:
+                        case_views[key].append("ncu")
+                views = sorted(set(views).union(*case_views.values()))
+                state = "archived" if views or (path / "environment.json").is_file() else "running"
+                if status.is_file():
+                    state = read_json(status)["state"]
                 planned_views = ["bench"] if command == "bench" else plan.get("tools", [])
             except (OSError, ValueError, KeyError, TypeError):
                 continue
@@ -73,12 +103,15 @@ def runs():
                 dict(
                     id=path.name,
                     state=state,
+                    accepted=path.name in accepted.values() and state == "passed",
+                    profile_scenes=[key for key, rid in config["profile_runs"].items() if path.name == rid],
+                    accepted_scenes=[key for key, rid in accepted.items() if path.name == rid and state == "passed"],
                     op=op,
                     command=command,
                     kernel=kernel,
                     scenarios=scenario_ids,
                     cases=cases,
-                    views=views,
+                    views=views, case_views=case_views,
                     planned_views=[] if state == "archived" else planned_views,
                 )
             )
@@ -86,14 +119,23 @@ def runs():
 
 
 @app.get("/api/runs/{run_id}")
-def run(run_id: str):
+def run(run_id: str, scenario: str | None = None):
     path = directory(run_id)
     result = {"plan": read_json(path / "plan.json")}
+    case = next((s for s in result["plan"]["scenarios"] if s["id"] == scenario), None)
+    if scenario is not None and (not case or not re.fullmatch(r"[A-Za-z0-9_-]+", scenario)):
+        raise HTTPException(404, "场景不存在")
+    profile = path / "profiles" / scenario if case else path
+    if not profile.resolve().is_relative_to(path.resolve()):
+        raise HTTPException(404, "场景不存在")
+    nested = profile != path and any((profile / name).is_file() for name in ("ncu_metrics.json", "ncu_summary.json"))
+    result["scenario"] = scenario
     unreadable = []
     for name in (*SUMMARIES, "status"):
-        file = path / (name + ".json")
+        source = profile if nested and name in ("ncu_metrics", "ncu_summary", "kernel_layout") else path
+        file = source / (name + ".json")
         try:
-            result[name] = read_json(file) if file.is_file() else None
+            result[name] = read_json(file) if file.is_file() and file.resolve().is_relative_to(path.resolve()) else None
         except (OSError, ValueError):
             result[name] = None
             unreadable.append(file.name)
@@ -106,21 +148,31 @@ def run(run_id: str):
     if unreadable:
         result["unreadable"] = unreadable
     if result["ncu_metrics"]:
-        case = result["plan"]["scenarios"][0]
+        case = case or result["plan"]["scenarios"][0]
         for action in result["ncu_metrics"]["actions"]:
             if action.get("roofline"):
                 apply_dense_fp4_peak(action["roofline"], case)
     result["files"] = [name for name in sorted(FILES) if (path / name).is_file()]
+    if nested:
+        result["files"].extend(f"profiles/{scenario}/{name}" for name in sorted(FILES) if (profile / name).is_file())
     return result
 
 
 @app.get("/api/runs/{run_id}/timeline")
-def timeline(run_id: str):
-    path = directory(run_id) / "iket.trace.json"
+def timeline(run_id: str, cta: str | None = None, launch: int = 0):
+    folder = directory(run_id)
+    path = folder / "iket.trace.json"
+    compact = folder / "iket_preview.json"
+    if not path.exists() and compact.is_file() and compact.resolve().is_relative_to(folder.resolve()):
+        item = read_json(compact)
+        if cta is not None and (cta != ",".join(map(str, item["cta"])) or launch != item["launch"]):
+            raise HTTPException(404, "此 CTA 未收录于离线预览")
+        return item
     if not path.is_file() or not path.resolve().is_relative_to(ARTIFACTS.resolve() / run_id):
         raise HTTPException(404, "本批次没有 IKET 轨迹导出")
     try:
-        result = preview(path, path.stat().st_mtime_ns)
+        coords = [int(x) for x in cta.split(",")] if cta else None
+        result = preview(path, path.stat().st_mtime_ns, coords, launch)
     except (OSError, TypeError, ValueError, KeyError) as error:
         raise HTTPException(422, "无法读取 IKET 轨迹导出") from error
     if result is None:
@@ -128,14 +180,17 @@ def timeline(run_id: str):
     return result
 
 
-@app.get("/api/runs/{run_id}/files/{name}")
+@app.get("/api/runs/{run_id}/files/{name:path}")
 def artifact(run_id: str, name: str):
     path = directory(run_id)
     file = path / name
+    parts = name.split("/")
+    allowed = name in FILES or (len(parts) == 3 and parts[0] == "profiles" and
+                                re.fullmatch(r"[A-Za-z0-9_-]+", parts[1]) and parts[2] in FILES)
     if (
-        name not in FILES
+        not allowed
         or not file.is_file()
         or not file.resolve().is_relative_to(path.resolve())
     ):
         raise HTTPException(404, "文件不存在")
-    return FileResponse(file, filename=name, media_type="application/octet-stream")
+    return FileResponse(file, filename=file.name, media_type="application/octet-stream")

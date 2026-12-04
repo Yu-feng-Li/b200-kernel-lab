@@ -1,0 +1,212 @@
+[
+  {
+    "scenario": {
+      "id": "A3_long_fp8_latent_k4096",
+      "selector": "A3_long",
+      "measurement_revision": 3,
+      "B": 64,
+      "H_q": 64,
+      "H_kv": 1,
+      "S_q": 1,
+      "S_kv": 4096,
+      "D_qk": 512,
+      "D_v": 512,
+      "kv_layout": "shared_latent",
+      "q_dtype": "fp8",
+      "kv_dtype": "fp8",
+      "p_dtype": "fp8",
+      "causal": false,
+      "operation": "attention",
+      "distribution": "packed"
+    },
+    "implementations": [],
+    "skipped": [],
+    "failed": [
+      {
+        "name": "mla_fp8",
+        "reason": "精度校验失败，最大绝对误差 0.0488787",
+        "validation": {
+          "max_abs_error": 0.04887872934341431,
+          "cosine_similarity": 0.9999653100967407,
+          "relative_l2_error": 0.008336588740348816,
+          "independent_quantized": {
+            "max_abs_error": 0.0078125,
+            "cosine_similarity": 1.0,
+            "relative_l2_error": 7.006905798334628e-05
+          }
+        }
+      }
+    ]
+  },
+  {
+    "scenario": {
+      "id": "A3_long_fp8_latent_k4096__gaussian",
+      "selector": "A3_long",
+      "measurement_revision": 3,
+      "B": 64,
+      "H_q": 64,
+      "H_kv": 1,
+      "S_q": 1,
+      "S_kv": 4096,
+      "D_qk": 512,
+      "D_v": 512,
+      "kv_layout": "shared_latent",
+      "q_dtype": "fp8",
+      "kv_dtype": "fp8",
+      "p_dtype": "fp8",
+      "causal": false,
+      "operation": "attention",
+      "distribution": "gaussian"
+    },
+    "implementations": [
+      {
+        "name": "mla_fp8",
+        "kind": "研发",
+        "dtype": "e4m3q_e4m3p_e4m3kv",
+        "max_abs_error": 0.0032622739672660828,
+        "cosine_similarity": 0.9999229907989502,
+        "relative_l2_error": 0.012415597215294838,
+        "independent_quantized": {
+          "max_abs_error": 0.0009765625,
+          "cosine_similarity": 0.9999998807907104,
+          "relative_l2_error": 0.00011331184214213863
+        },
+        "validation": {
+          "atol": 0.02,
+          "rtol": 0.04,
+          "relative_l2": 0.02
+        },
+        "timing_modes": {
+          "cold_single": {
+            "launches_per_sample": 1,
+            "samples_us": [
+              154.33600544929504,
+              58.559998869895935,
+              50.11200159788132,
+              50.144001841545105,
+              50.144001841545105,
+              2818.0160522460938,
+              52.2879995405674,
+              50.144001841545105,
+              50.04800111055374,
+              50.175998359918594,
+              50.36799982190132,
+              50.08000135421753,
+              50.175998359918594,
+              50.11200159788132,
+              51.32799968123436,
+              50.04800111055374,
+              50.175998359918594,
+              50.08000135421753,
+              50.27199909090996,
+              50.144001841545105,
+              50.175998359918594,
+              50.27199909090996,
+              50.144001841545105,
+              50.175998359918594,
+              50.175998359918594
+            ]
+          }
+        },
+        "timing_medium": "cold_single",
+        "samples_us": [
+          154.33600544929504,
+          58.559998869895935,
+          50.11200159788132,
+          50.144001841545105,
+          50.144001841545105,
+          2818.0160522460938,
+          52.2879995405674,
+          50.144001841545105,
+          50.04800111055374,
+          50.175998359918594,
+          50.36799982190132,
+          50.08000135421753,
+          50.175998359918594,
+          50.11200159788132,
+          51.32799968123436,
+          50.04800111055374,
+          50.175998359918594,
+          50.08000135421753,
+          50.27199909090996,
+          50.144001841545105,
+          50.175998359918594,
+          50.27199909090996,
+          50.144001841545105,
+          50.175998359918594,
+          50.175998359918594
+        ],
+        "k_storage": null,
+        "m_storage": null,
+        "mma_rows": 64,
+        "kv_tokens_per_tile": 64,
+        "kv_stages": 4,
+        "splits": 2,
+        "value_panel": 256,
+        "panels_per_cta": 2,
+        "threads": 448,
+        "correction_width": 64,
+        "probability_stages": 1,
+        "tmem_columns": 512
+      }
+    ],
+    "skipped": [],
+    "failed": [],
+    "telemetry": {
+      "thermal_warmup_ms": 710.9666748046875,
+      "before": {
+        "sm_clock_mhz": 1965.0,
+        "mem_clock_mhz": 3996.0,
+        "power_w": 247.33,
+        "temp_c": 38.34
+      },
+      "after": {
+        "sm_clock_mhz": 1965.0,
+        "mem_clock_mhz": 3996.0,
+        "power_w": 247.33,
+        "temp_c": 38.34
+      },
+      "cold_slots_before": null,
+      "cold_slots_after": null
+    }
+  },
+  {
+    "scenario": {
+      "id": "A3_long_fp8_latent_k4096__outlier",
+      "selector": "A3_long",
+      "measurement_revision": 3,
+      "B": 64,
+      "H_q": 64,
+      "H_kv": 1,
+      "S_q": 1,
+      "S_kv": 4096,
+      "D_qk": 512,
+      "D_v": 512,
+      "kv_layout": "shared_latent",
+      "q_dtype": "fp8",
+      "kv_dtype": "fp8",
+      "p_dtype": "fp8",
+      "causal": false,
+      "operation": "attention",
+      "distribution": "outlier"
+    },
+    "implementations": [],
+    "skipped": [],
+    "failed": [
+      {
+        "name": "mla_fp8",
+        "reason": "精度校验失败，最大绝对误差 0.487697 / 独立量化参考：精度校验失败，最大绝对误差 0.15625",
+        "validation": {
+          "max_abs_error": 0.48769664764404297,
+          "cosine_similarity": 0.9999949336051941,
+          "relative_l2_error": 0.003205107757821679,
+          "independent_quantized": {
+            "max_abs_error": 0.15625,
+            "cosine_similarity": 1.0,
+            "relative_l2_error": 0.00015254718891810626
+          }
+        }
+      }
+    ]
+  }
+]

@@ -13,7 +13,12 @@ export function readTiming(row, mode = "primary") {
   if (!row) return null;
   const primary = row.timing_medium || "cold_single";
   const name = mode === "primary" ? primary : mode;
-  const source = mode === "primary" ? row : row.timing_modes?.[mode] || (mode === primary ? row : null);
+  let key = mode;
+  if (row.timing_modes?.warm_graph?.protocol === "paired_primed_v2") {
+    if (mode === "warm_graph") key = "warm_graph_serial";
+    if (mode === "warm_graph_paired") key = "warm_graph";
+  }
+  const source = mode === "primary" ? row : row.timing_modes?.[key] || (mode === primary ? row : null);
   return source && Number.isFinite(source.median_us) && source.median_us > 0 ? { ...source, mode: name } : null;
 }
 
@@ -37,18 +42,22 @@ export function benchSelection(groups, options) {
   const group = variants.find(({ scenario }) => scenario.id === options.variant) || variants[0];
   if (!group) return { formats, variants, group };
   const rows = group.implementations || [];
-  const modes = ["primary", ...["cold_single", "cold_slots", "warm_graph"].filter((mode) => rows.some((row) => readTiming(row, mode)))];
+  const modes = ["primary", ...["cold_single", "cold_slots", "warm_graph", "warm_graph_paired"].filter((mode) => rows.some((row) => readTiming(row, mode)))];
   const mode = modes.includes(options.timing) ? options.timing : "primary";
   const candidates = baselineCandidates(group);
   const explicit = candidates.find((row) => row.name === options.baseline);
-  const primary = rows.find((row) => row.kind === "研发");
+  const primary = group.scenario.M_list ? fastest(rows.filter(row => ["研发","对照实现"].includes(row.kind) && row.dtype===format),mode)
+    : rows.find((row) => row.kind === "研发");
   const referencePool = candidates.filter((row) => {
     const timing = readTiming(row, mode);
     const primaryTiming = readTiming(primary, mode);
     return timing && (!primaryTiming || timing.mode === primaryTiming.mode);
   });
   const libraries = referencePool.filter(isLibrary);
-  const reference = explicit || fastest(libraries.length ? libraries : referencePool, mode);
+  const fp8 = group.scenario.kv_dtype === "fp8";
+  const pool = fp8 ? libraries.filter(row => row.dtype.includes("fp8") || row.dtype.includes("e4m3"))
+                   : libraries.length ? libraries : referencePool;
+  const reference = explicit || fastest(pool, mode);
   return { formats, format, variants, group, rows, modes, mode, candidates, baseline: explicit?.name || "", reference, primary };
 }
 

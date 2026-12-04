@@ -68,3 +68,57 @@ class DashboardArtifactsTest(unittest.TestCase):
         self.assertEqual(result["duration_ns"], 5)
         self.assertEqual([(span["start_ns"], span["end_ns"]) for span in result["spans"]], [(0, 1), (1, 5)])
         self.assertFalse(result["truncated"])
+
+    def test_nested_profiles_are_scoped_to_planned_cases(self):
+        from fastapi import HTTPException
+        key = self.case["id"]
+        plan = server.read_json(self.folder / "plan.json")
+        plan["scenarios"].append(dict(self.case, id="another"))
+        self.write("plan.json", plan)
+        profile = self.folder / "profiles" / key
+        profile.mkdir(parents=True)
+        (profile / "ncu_metrics.json").write_text('{"actions": [], "source":"report.ncu-rep"}')
+        (profile / "report.ncu-rep").write_bytes(b"report")
+        index = server.runs()[0]
+        self.assertIn("ncu", index["case_views"][key])
+        self.assertNotIn("ncu", index["case_views"]["another"])
+        detail = server.run(self.run_id, key)
+        self.assertEqual(detail["ncu_metrics"]["source"], "report.ncu-rep")
+        filename = f"profiles/{key}/report.ncu-rep"
+        self.assertIn(filename, detail["files"])
+        self.assertEqual(server.artifact(self.run_id, filename).path, profile / "report.ncu-rep")
+        self.assertIsNone(server.run(self.run_id, "another")["ncu_metrics"])
+        with self.assertRaises(HTTPException):
+            server.artifact(self.run_id, "profiles/../plan.json")
+        with self.assertRaises(HTTPException):
+            server.run(self.run_id, "../unknown")
+
+    def test_complete_multi_cta_ranges_and_launch_identity(self):
+        from fastapi import HTTPException
+        spans = [dict(startTs=i, endTs=i+1, warpLocIdxs=[0], rangeNameIdx=0) for i in range(601)]
+        self.write("iket.trace.json", dict(
+            locationTable=[dict(ctaId=[0,0,0],warpId=4),dict(ctaId=[1,0,0],warpId=5)],
+            stringTable=["mma_issue"], launches=[dict(ranges=spans+[dict(spans[0],warpLocIdxs=[1])]),
+                                                  dict(ranges=[dict(spans[0],endTs=900)])]))
+        result = server.timeline(self.run_id)
+        self.assertEqual(len(result["spans"]), 601)
+        self.assertEqual(len(result["ctas"]), 3)
+        self.assertEqual(result["landmarks"]["tail"]["launch"], 1)
+        self.assertEqual(server.timeline(self.run_id, "1,0,0")["spans"][0]["warp"], 5)
+        self.assertEqual(server.timeline(self.run_id, "0,0,0", 1)["duration_ns"], 900)
+        with self.assertRaises(HTTPException):
+            server.timeline(self.run_id, "2,0,0")
+
+    def test_summary_only_profile_and_compact_trace(self):
+        from fastapi import HTTPException
+        profile = self.folder / "profiles" / self.case["id"]
+        profile.mkdir(parents=True)
+        summary = {"launches": [{"name": "main", "duration_ns": 100}]}
+        (profile / "ncu_summary.json").write_text(json.dumps(summary))
+        compact = {"cta": [1, 0, 0], "launch": 0, "spans": []}
+        self.write("iket_preview.json", compact)
+        self.assertEqual(set(server.runs()[0]["views"]), {"iket", "ncu"})
+        self.assertEqual(server.run(self.run_id, self.case["id"])["ncu_summary"], summary)
+        self.assertEqual(server.timeline(self.run_id, "1,0,0"), compact)
+        with self.assertRaises(HTTPException):
+            server.timeline(self.run_id, "0,0,0")

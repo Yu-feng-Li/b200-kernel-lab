@@ -1,18 +1,22 @@
+import {renderOverview} from "./overview.js";
 import { byId, panel, esc, number, dtypeLabel, labels, fileUrl, empty, clearCharts, getJSON } from "./ui.js";
 import { benchSelection, renderBench, variantLabel } from "./bench.js";
-import { actionName, renderNcu, renderIket } from "./profiles.js";
+import { actionName, renderNcu, renderIket, compareHistory } from "./profiles.js";
 
 const families = [
   ["GEMM", {
     G1: "小 M MoE Decode", G2: "TP4 MoE Down", G3: "MoE Gate / Up Prefill", G4: "宽 N 投影",
     G5: "Dense FP4 峰值测试", G6: "窄投影 Split-K", G7: "变长专家 Grouped GEMM",
   }],
-  ["Attention", {
-    A1: "D128 因果 GQA", A2: "D512 因果 Prefill", A3: "共享 Latent MLA Decode", A4: "候选打分 Indexer",
+  ["GEMM Decode 泛化", Object.fromEntries(["D1","D8","D32","D64","H4","H48","H96"].map(key=>[key,"解码泛化 · M="+key.slice(1)]))],
+  ["Attention FP8", {
+    A4: "16K Indexer", A4_long: "64K Indexer", A3_fp8: "512-token MLA",
+    A3_long: "4096-token MLA", A3_layer_fp8: "单层稀疏解码",
   }],
-  ["Attention 扩展", {
-    A1_long: "长序列因果 GQA", A3_sweep: "MLA 形状扫描", A3_layer: "单层 Decode",
-    A4_long: "64K 候选 Indexer", A4_to_A3: "Indexer → Top-K → MLA",
+  ["Attention 历史", {
+    A1: "D128 因果 GQA", A2: "D512 因果 Prefill", A1_long: "长序列因果 GQA",
+    A3: "MXFP4 MLA", A3_sweep: "MLA 形状扫描", A3_layer: "MXFP4 单层 Decode",
+    A4_mxfp4: "16K MXFP4 Indexer", A4_long_mxfp4: "64K MXFP4 Indexer", A4_to_A3: "Indexer → Top-K → MLA",
   }],
 ];
 const sceneNames = Object.assign({}, ...families.map(([, scenes]) => scenes));
@@ -45,7 +49,7 @@ function fromLocation() {
   const view = params.get("view");
   return {
     run: params.get("run") || legacy || "", scene: params.get("scene") || "",
-    view: Object.hasOwn(viewNames, view) ? view : "",
+    view: view==="overview" || (!view && !params.has("scene") && !params.has("run") && !legacy) ? "overview" : Object.hasOwn(viewNames, view) ? view : "",
     format: params.get("format") || "", variant: params.get("variant") || "",
     timing: params.get("timing") || "", baseline: params.get("baseline") || "",
     action: Math.max(0, Math.trunc(Number(params.get("action"))) || 0),
@@ -61,6 +65,9 @@ function saveLocation(method) {
 }
 
 function sceneKey(scenario) {
+  if (scenario.kv_dtype === "mxfp4" && scenario.operation === "index_scores") {
+    return scenario.id.startsWith("A4_long_") ? "A4_long_mxfp4" : "A4_mxfp4";
+  }
   return scenario.sweep || scenario.selector ||
     /^(A1_long|A3_sweep|A4_long|A4_to_A3|A3_layer)(?:_|$)/.exec(scenario.id)?.[1] ||
     scenario.id.split("_", 1)[0];
@@ -81,7 +88,7 @@ function caseShape(s) {
     s.D_qk ? `D ${dimensions}` : "", s.causal ? "因果" : "", s.top_k ? `Top-K ${n(s.top_k)}` : ""].filter(Boolean).join(" · ");
 }
 
-function family() { return state.scene.startsWith("G") ? "GEMM" : "Attention"; }
+function family() { return families.find(([,entries])=>Object.hasOwn(entries,state.scene))?.[0] || "其他场景"; }
 function sceneName() { return sceneNames[state.scene] || state.scene; }
 function runName(record) { return record.kernel.replace(/^.*\//, "").replace(/\.py$/, ""); }
 function runDate(id) {
@@ -89,14 +96,18 @@ function runDate(id) {
   return y ? localDate.format(new Date(`${y}-${m}-${d}T${h}:${min}:${sec}Z`)) : id;
 }
 
+function hasView(record, scene, view) {
+  return record.cases.some(s=>sceneKey(s)===scene && (record.case_views?.[s.id] || record.views).includes(view));
+}
+
 function scenePool() {
   return records.filter((record) => record.keys.has(state.scene) &&
-    (record.views.includes(state.view) || record.planned_views.includes(state.view)));
+    (hasView(record,state.scene,state.view) || record.planned_views.includes(state.view)));
 }
 
 function pickBatch(pool) {
-  const actual = pool.filter((record) => record.views.includes(state.view));
-  return actual.find((record) => record.state === "passed") || actual[0] || pool[0];
+  const actual = pool.filter((record) => hasView(record,state.scene,state.view));
+  return actual.find(record => state.view !== "bench" && record.profile_scenes?.includes(state.scene)) || actual.find(record => record.accepted_scenes.includes(state.scene)) || actual.find((record) => record.state === "passed") || actual[0] || pool[0];
 }
 
 function resolveState() {
@@ -120,10 +131,10 @@ function renderNavigation() {
   const extra = [...cases.keys()].filter((key) => !Object.hasOwn(sceneNames, key));
   const groups = [...families.map(([name, entries]) => [name, Object.keys(entries)]), ["其他场景", extra]]
     .map(([name, keys]) => [name, keys.filter((key) => cases.has(key))]).filter(([, keys]) => keys.length);
-  byId("scenes").innerHTML = groups.map(([name, keys]) => `<div class="nav-group"><h2 class="nav-heading">${name}</h2>
+  byId("scenes").innerHTML = groups.map(([name, keys]) => `${["Attention 历史","其他场景"].includes(name) ? "<details><summary>历史实验归档</summary>" : ""}<div class="nav-group"><h2 class="nav-heading">${name}</h2>
     <div class="nav-list">${keys.map((key) => `<button class="scene-button" type="button" data-scene="${esc(key)}"
-      title="${esc(sceneNames[key] || key)}"><span class="scene-tag">${esc(key)}</span>
-      <span class="scene-label">${esc(sceneNames[key] || key)}</span></button>`).join("")}</div></div>`).join("");
+      title="${esc(caseShape(cases.get(key)) || sceneNames[key] || key)}"><span class="scene-tag">${esc(key)}</span>
+      <span class="scene-label">${esc(sceneNames[key] || key)}${name==="GEMM Decode 泛化" ? `<small class="holdout-shape">N ${number(cases.get(key).N,0)} · K ${number(cases.get(key).K,0)}</small>` : ""}</span></button>`).join("")}</div></div>${["Attention 历史","其他场景"].includes(name) ? "</details>" : ""}`).join("");
   sceneSelect.innerHTML = groups.map(([name, keys]) => `<optgroup label="${name}">${keys.map((key) =>
     `<option value="${esc(key)}">${esc(key)} · ${esc(sceneNames[key] || key)}</option>`).join("")}</optgroup>`).join("");
   byId("inventory").textContent = `${records.length} 个本地批次`;
@@ -168,6 +179,10 @@ function renderFilters(record, run, config) {
   if (config?.candidates.length) controls.push(selectControl("baseline", "对照基线",
     [["", "自动匹配"], ...config.candidates.map((row) => [row.name, row.name])], config.baseline));
   const actions = run?.ncu_metrics?.actions || [];
+  if (state.view === "ncu" && run) {
+    const available = record.cases.filter(s=>sceneKey(s)===state.scene && record.case_views?.[s.id]?.includes("ncu"));
+    if (available.length>1) controls.push(selectControl("variant","采集场景",available.map(s=>[s.id,variantLabel(s)]),run.scenario));
+  }
   if (state.view === "ncu" && actions.length > 1) controls.push(selectControl("action", "采集对象",
     actions.map((action, index) => [index, actionName(run, action, index)]), state.action));
   filters.innerHTML = choice + controls.join("");
@@ -196,19 +211,32 @@ function renderRun(record, run, focusOption) {
   clearCharts();
   const groups = state.view === "bench"
     ? (run.bench_metrics || []).filter(({ scenario }) => sceneKey(scenario) === state.scene) : [];
-  const config = groups.length ? benchSelection(groups, state) : null;
+  const accepted = record.accepted_scenes.includes(state.scene);
+  const timing = state.timing || (accepted ? state.scene.startsWith("A4") ? "cold_slots" :
+    state.scene.startsWith("A") ? "warm_graph_paired" : "warm_graph" : "");
+  const config = groups.length ? benchSelection(groups, {...state,timing}) : null;
   if (config) {
     Object.assign(state, {
       format: config.format, variant: config.group?.scenario.id || "", timing: config.mode || "", baseline: config.baseline || "",
     });
   }
-  const endpointCase = run.plan.scenarios.find((scenario) => sceneKey(scenario) === state.scene);
+  const endpointCase = run.plan.scenarios.find(s=>s.id===run.scenario) || run.plan.scenarios.find(s=>sceneKey(s)===state.scene);
   renderHeader(config?.group?.scenario || endpointCase);
   if (state.view === "ncu" && !(run.ncu_metrics?.actions || [])[state.action]) state.action = 0;
   renderFilters(record, run, config);
   runDetails(run);
   saveLocation("replaceState");
-  if (state.view === "ncu") renderNcu(run, state.action);
+  if (state.view === "ncu") {
+    renderNcu(run, state.action);
+    const alternatives=records.filter(r=>r.id!==record.id && r.case_views?.[run.scenario]?.includes("ncu") &&
+      r.cases.some(s=>s.id===run.scenario && s.dtype===endpointCase?.dtype));
+    if (alternatives.length && run.ncu_metrics?.actions?.length) {
+      filters.insertAdjacentHTML("beforeend",selectControl("history","历史 NCU 批次",
+        [["","选择同场景批次"],...alternatives.map(r=>[r.id,runName(r)+" · "+runDate(r.id)])],""));
+      byId("history").removeAttribute("data-option");
+      byId("history").onchange=e=>compareHistory(run,e.target.value,viewRequest.signal);
+    }
+  }
   else if (state.view === "iket") renderIket(run, viewRequest.signal);
   else renderBench(config || {});
   if (focusOption) byId(focusOption)?.focus();
@@ -216,13 +244,33 @@ function renderRun(record, run, focusOption) {
 
 async function navigate(patch = {}, method = "pushState", reload = false, focusOption) {
   Object.assign(state, patch);
+  const overview = state.view==="overview";
+  byId("view-tabs").hidden=overview;
+  if (overview) {
+    state.scene=""; state.run="";
+    saveLocation(method);
+    recordRequest?.abort(); viewRequest?.abort(); clearCharts(); selected=null;
+    recordRequest=new AbortController();
+    const {signal}=recordRequest;
+    renderHeader(); byId("title").textContent="全场景总览";
+    document.title="全场景总览 · Kernel Lab";
+    panel.setAttribute("aria-labelledby","title");
+    filters.replaceChildren(); byId("run-status").replaceChildren();
+    byId("run-footer").hidden=true; byId("files-open").disabled=true;
+    panel.innerHTML='<p class="empty">正在读取场景指标…</p>';
+    try {await renderOverview({records,cases,sceneKey,sceneNames,hasView,signal,families});}
+    catch(e){if(!signal.aborted) panel.innerHTML=empty("无法读取总览",e.message);}
+    return;
+  }
   const record = resolveState();
   saveLocation(method);
   recordRequest?.abort();
   const request = new AbortController();
   recordRequest = request;
   renderHeader();
-  if (record && !reload && selected?.plan.id === record.id) {
+  const available = record?.cases.filter(s=>sceneKey(s)===state.scene && (record.case_views?.[s.id] || record.views).includes(state.view)) || [];
+  const requested = (available.find(s=>s.id===state.variant) || available[0])?.id || "";
+  if (record && !reload && selected?.plan.id === record.id && selected?.scenario === requested) {
     renderRun(record, selected, focusOption);
     return;
   }
@@ -240,7 +288,7 @@ async function navigate(patch = {}, method = "pushState", reload = false, focusO
   }
   panel.innerHTML = '<p class="empty" role="status">正在读取实验批次…</p>';
   try {
-    const run = await getJSON(`/api/runs/${encodeURIComponent(record.id)}`, request.signal);
+    const run = await getJSON(`/api/runs/${encodeURIComponent(record.id)}${requested ? "?scenario="+encodeURIComponent(requested) : ""}`, request.signal);
     if (request.signal.aborted) return;
     selected = run;
     renderRun(record, run);
@@ -285,7 +333,7 @@ function renderBatchList() {
 
 const resetComparison = { format: "", variant: "", timing: "", baseline: "", action: 0 };
 function changeScene(scene) {
-  if (scene !== state.scene) navigate({ scene, run: "", ...resetComparison });
+  if (scene !== state.scene) navigate({ scene, view:state.view==="overview"?"bench":state.view, run: "", ...resetComparison });
 }
 function changeView(view) {
   if (view !== state.view) navigate({ view, run: "", action: 0 });
@@ -338,6 +386,7 @@ byId("files-open").onclick = () => {
     `<a class="file-item" download href="${fileUrl(id, name)}"><code>${esc(name)}</code><span>下载 ↓</span></a>`).join("");
   filesDialog.showModal();
 };
+byId("overview-open").onclick=()=>navigate({view:"overview",...resetComparison});
 byId("refresh").onclick = refresh;
 window.addEventListener("popstate", () => {
   state = fromLocation();

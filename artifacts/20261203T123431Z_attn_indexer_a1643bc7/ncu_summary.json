@@ -1,0 +1,37 @@
+{
+  "source": "ncu_metrics.json",
+  "launches": [
+    {
+      "name": "kernel_cutlass_index_tiles_TiledMMA_ThrLayoutVMNK11110000_PermutationMNK____MMAAtom_ThrID10_ShapeMNK1283232_TVLayoutA1128321281128_TVLayoutB1323232132_TVLayoutC1128321281128_CopyAtom_ThrI_0",
+      "kernel": "kernel_cutlass_index_tiles_TiledMMA_ThrLayoutVMNK11110000_PermutationMNK____MMAAtom_ThrID10_ShapeMNK1283232_TVLayoutA1128321281128_TVLayoutB1323232132_TVLayoutC1128321281128_CopyAtom_ThrI_0",
+      "duration_ns": 7584.0,
+      "compute_sol": 4.611355103053922,
+      "dram_sol": 14.945767195767196,
+      "l2_hit": 2.702411572028403,
+      "tensor_active": 2.995832822873944,
+      "occupancy": 13.537808698410842,
+      "top_stalls": [
+        {
+          "name": "long_scoreboard",
+          "value": 47.38515638386208
+        },
+        {
+          "name": "barrier",
+          "value": 21.17686072412384
+        },
+        {
+          "name": "wait",
+          "value": 10.202622873034493
+        },
+        {
+          "name": "short_scoreboard",
+          "value": 4.087221731623413
+        },
+        {
+          "name": "not_selected",
+          "value": 0.22096453190283508
+        }
+      ]
+    }
+  ]
+}

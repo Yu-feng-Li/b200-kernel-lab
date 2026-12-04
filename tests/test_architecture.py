@@ -17,18 +17,23 @@ ALLOWED = {
     "kernels": {"lab", "kernels"},
     "baselines": {"lab", "baselines"},
     "integration": {"lab", "kernels", "integration"},
+    "modal_runner": {"lab", "kernels", "baselines", "integration", "modal_runner"},
+    "local_analysis": {"local_analysis", "lab"},
+    "dashboard": {"dashboard", "local_analysis", "lab"},
+    "scripts": {"scripts", "dashboard", "local_analysis", "lab"},
+    "run": {"lab", "dashboard", "local_analysis", "modal_runner"},
 }
 CLIENT = {"lab", "local_analysis", "dashboard", "scripts", "run"}
 GPU = {"torch", "cuda", "cutlass", "triton", "cupy", "nvidia", "flashinfer", "flash_attn", "cudnn"}
 
 
-def imports(tree, *, module_scope=False):
+def imports(tree):
     """Follow conditionals and try blocks, including optional imports."""
     if isinstance(tree, (ast.Import, ast.ImportFrom)):
         yield tree
-    elif not (module_scope and isinstance(tree, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))):
+    else:
         for child in ast.iter_child_nodes(tree):
-            yield from imports(child, module_scope=module_scope)
+            yield from imports(child)
 
 
 class ArchitectureTest(unittest.TestCase):
@@ -63,8 +68,7 @@ class ArchitectureTest(unittest.TestCase):
                         continue
                     message = f"{module}:{node.lineno} imports {target}"
                     self.assertIn(target, self.paths, message)
-                    if source in ALLOWED and not (source == "baselines" and target == "kernels.common.inputs"):
-                        self.assertIn(root, ALLOWED[source], message)
+                    self.assertIn(root, ALLOWED[source], message)
                     self.assertLessEqual(LAYERS[root], LAYERS[source], message)
                     if source in CLIENT and source != "run":
                         self.assertNotIn(root, {"kernels", "integration", "baselines", "modal_runner"}, message)
@@ -82,16 +86,17 @@ class ArchitectureTest(unittest.TestCase):
             root = module.split(".")[0]
             if root not in CLIENT:
                 continue
-            for node in imports(tree, module_scope=root == "run"):
+            for node in imports(tree):
                 for target in self.targets(module, node):
                     self.assertNotIn(target.split(".")[0], GPU, f"{module}:{node.lineno} imports {target}")
 
     def test_production_kernels_have_no_historical_dependencies(self):
         historical = re.compile(r"(?:^|[._])(?:legacy|v\d+|sweep)(?:[._]|$)")
         for module, tree in self.trees.items():
-            if not module.startswith("kernels.") or "legacy" in module.split("."):
-                continue
             self.assertIsNone(historical.search(module), module)
             for node in imports(tree):
-                for target in self.targets(module, node):
+                targets = self.targets(module, node)
+                if isinstance(node, ast.ImportFrom) and any(t.split(".")[0] in LAYERS for t in targets):
+                    targets += [a.name for a in node.names]
+                for target in targets:
                     self.assertIsNone(historical.search(target), f"{module}:{node.lineno} imports {target}")

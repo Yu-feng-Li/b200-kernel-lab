@@ -1,0 +1,37 @@
+{
+  "source": "ncu_metrics.json",
+  "launches": [
+    {
+      "name": "kernel_cutlass_decode_TiledMMA_ThrLayoutVMNK11110000_PermutationMNK____MMAAtom_ThrID10_ShapeMNK1286432_TVLayoutA1128321281128_TVLayoutB1643264164_TVLayoutC1128641281128_TiledMMA_ThrLayout_0",
+      "kernel": "kernel_cutlass_decode_TiledMMA_ThrLayoutVMNK11110000_PermutationMNK____MMAAtom_ThrID10_ShapeMNK1286432_TVLayoutA1128321281128_TVLayoutB1643264164_TVLayoutC1128641281128_TiledMMA_ThrLayout_0",
+      "duration_ns": 77088.0,
+      "compute_sol": 45.15434752486968,
+      "dram_sol": 24.07359779700205,
+      "l2_hit": 3.4744136442106757,
+      "tensor_active": 40.51636427567034,
+      "occupancy": 9.350519313751091,
+      "top_stalls": [
+        {
+          "name": "long_scoreboard",
+          "value": 39.733239549185924
+        },
+        {
+          "name": "wait",
+          "value": 22.756548865549934
+        },
+        {
+          "name": "short_scoreboard",
+          "value": 7.427006882609002
+        },
+        {
+          "name": "mio_throttle",
+          "value": 3.463126167722956
+        },
+        {
+          "name": "barrier",
+          "value": 2.3838662388752807
+        }
+      ]
+    }
+  ]
+}

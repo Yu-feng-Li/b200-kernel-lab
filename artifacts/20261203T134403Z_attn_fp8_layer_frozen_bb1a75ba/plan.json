@@ -1,0 +1,40 @@
+{
+  "id": "20261203T134403Z_attn_fp8_layer_frozen_bb1a75ba",
+  "op": "attn",
+  "command": "profile",
+  "kernel": "fp8_layer_frozen",
+  "custom": true,
+  "scenarios": [
+    {
+      "id": "A3_layer_fp8_decode",
+      "selector": "A3_layer_fp8",
+      "measurement_revision": 2,
+      "B": 4,
+      "H_q": 64,
+      "H_kv": 1,
+      "S_q": 1,
+      "S_kv": 4096,
+      "D_qk": 512,
+      "D_v": 512,
+      "top_k": 512,
+      "index_heads": 32,
+      "index_dim": 128,
+      "hidden": 512,
+      "q_dtype": "fp8",
+      "kv_dtype": "fp8",
+      "causal": false,
+      "operation": "decode_layer"
+    }
+  ],
+  "tools": [
+    "iket"
+  ],
+  "benchmark_policy": {
+    "seed": 41,
+    "warmup": 4,
+    "samples": 25,
+    "l2_flush_bytes": 201326592,
+    "order": "shuffled_interleaved",
+    "timing": "single"
+  }
+}

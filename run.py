@@ -211,7 +211,7 @@ def main():
             plan["profile_baselines"] = subjects
         if args.op == "gemm" and multiple:
             from modal_runner.remote_profile import remote_gemm_profile as remote
-        elif args.op == "attn" and (args.profile_baseline or cases[0].get("operation") in ("index_scores", "sparse_decode", "decode_layer")):
+        elif args.op == "attn" and (args.profile_baseline or cases[0].get("operation") in ("index_scores", "decode_layer")):
             from modal_runner.remote_profile import remote_attention_profile as remote
         else:
             from modal_runner.remote_profile import remote_profile as remote

@@ -40,7 +40,7 @@ def benchmark(folder, plan):
         if compact and "M_list" not in case:
             padded = inputs.padded_k((case["K"] + 255) // 256 * 256)
         baseline = baselines_for(case) if op == "gemm" else BASELINES
-        if case.get("operation") in ("sparse_decode", "decode_layer"):
+        if case.get("operation") == "decode_layer":
             baseline = []
         filters = [part.casefold() for part in plan.get("baseline_filters", ())]
         if filters:
@@ -129,7 +129,12 @@ def benchmark(folder, plan):
             save_json(folder / "bench.json", results)
             empty_cases.append(f"{case['id']} ({case_dtype})")
             continue
-        telemetry = measure(ready, flush, policy, paired_graph=op == "gemm" and case_dtype == "nvfp4" and "M_list" not in case)
+        paired_graph = (case_dtype == "nvfp4" and op == "gemm" and "M_list" not in case) or (
+            op == "attn" and case.get("kv_dtype") == "fp8"
+        )
+        telemetry = measure(ready, flush, policy, paired_graph=paired_graph,
+                            require_slots=op == "attn" and case.get("kv_dtype") == "fp8"
+                            and case["operation"] == "attention")
         rows = []
         for row, launch, _ in ready:
             row["k_storage"] = (

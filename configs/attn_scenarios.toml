@@ -1,54 +1,4 @@
 [[scenario]]
-id = "A1_dsv41_baseline_prefill_mxfp4"
-B = 32
-H_q = 32
-H_kv = 8
-S_q = 1024
-S_kv = 1024
-D_qk = 128
-D_v = 128
-q_dtype = "mxfp4"
-kv_dtype = "mxfp4"
-v_scale_axis = "token"
-causal = true
-operation = "attention"
-
-[[scenario]]
-id = "A2_dsv41_main_prefill_d512_mxfp4"
-B = 2
-H_q = 64
-H_kv = 64
-S_q = 4096
-S_kv = 4096
-D_qk = 512
-D_v = 512
-q_dtype = "mxfp4"
-kv_dtype = "mxfp4"
-v_scale_axis = "token"
-causal = true
-operation = "attention"
-
-[[scenario]]
-id = "A3_dsv41_csa2_decode_topk512"
-selector = "A3"
-aliases = ["A3_v2"]
-# v2 records an explicit timing mode and compares the isolated, preselected KV workload.
-# Keep the archived ID so existing CLI commands and dashboard lookups still match.
-measurement_revision = 2
-B = 64
-H_q = 64
-H_kv = 1
-S_q = 1
-S_kv = 512
-D_qk = 512
-D_v = 512
-kv_layout = "shared_latent"
-q_dtype = "fp8"
-kv_dtype = "mxfp4"
-causal = false
-operation = "attention"
-
-[[scenario]]
 id = "A4_dsv41_indexer_decode_long_ctx"
 B = 4
 H_q = 32
@@ -58,26 +8,11 @@ S_kv = 16384
 D_qk = 128
 D_v = 128
 q_dtype = "fp8"
-kv_dtype = "mxfp4"
+kv_dtype = "fp8"
+k_scale = "per_token_fp32"
 causal = false
 operation = "index_scores"
 score_reduction = "weighted_relu"
-
-[[scenario]]
-id = "A1_long_prefill"
-selector = "A1_long"
-B = 2
-H_q = 32
-H_kv = 8
-S_q = 4096
-S_kv = 4096
-D_qk = 128
-D_v = 128
-q_dtype = "mxfp4"
-kv_dtype = "mxfp4"
-v_scale_axis = "token"
-causal = true
-operation = "attention"
 
 [[scenario]]
 id = "A4_long_indexer"
@@ -90,40 +25,52 @@ S_kv = 65536
 D_qk = 128
 D_v = 128
 q_dtype = "fp8"
-kv_dtype = "mxfp4"
+kv_dtype = "fp8"
+k_scale = "per_token_fp32"
 causal = false
 operation = "index_scores"
 score_reduction = "weighted_relu"
 
-[[sweep]]
-id = "A3_sweep"
-base = "A3"
-B = [1, 8, 32, 64]
-S_kv = [512, 2048, 4096]
-
 [[scenario]]
-id = "A4_to_A3_sparse_decode"
-selector = "A4_to_A3"
-measurement_revision = 1
-B = 8
+id = "A3_fp8_latent_k512"
+selector = "A3_fp8"
+measurement_revision = 3
+B = 64
 H_q = 64
 H_kv = 1
 S_q = 1
-S_kv = 65536
+S_kv = 512
 D_qk = 512
 D_v = 512
-top_k = 512
-index_heads = 32
-index_dim = 128
+kv_layout = "shared_latent"
 q_dtype = "fp8"
-kv_dtype = "mxfp4"
+kv_dtype = "fp8"
+p_dtype = "fp8"
 causal = false
-operation = "sparse_decode"
+operation = "attention"
 
 [[scenario]]
-id = "A3_projected_decode_layer"
-selector = "A3_layer"
-measurement_revision = 1
+id = "A3_long_fp8_latent_k4096"
+selector = "A3_long"
+measurement_revision = 3
+B = 64
+H_q = 64
+H_kv = 1
+S_q = 1
+S_kv = 4096
+D_qk = 512
+D_v = 512
+kv_layout = "shared_latent"
+q_dtype = "fp8"
+kv_dtype = "fp8"
+p_dtype = "fp8"
+causal = false
+operation = "attention"
+
+[[scenario]]
+id = "A3_layer_fp8_decode"
+selector = "A3_layer_fp8"
+measurement_revision = 2
 B = 4
 H_q = 64
 H_kv = 1
@@ -136,6 +83,21 @@ index_heads = 32
 index_dim = 128
 hidden = 512
 q_dtype = "fp8"
-kv_dtype = "mxfp4"
+kv_dtype = "fp8"
 causal = false
 operation = "decode_layer"
+
+
+# Passing, matched FP8 batches used by the README and dashboard's initial selection.
+[accepted_runs]
+indexer = "20261203T122009Z_attn_indexer_fp8_f30484ad"
+mla = "20261203T134125Z_attn_mla_fp8_32fd3ce5"
+mla_long = "20261203T233953Z_attn_mla_fp8_538ace5f"
+layer = "20261203T134324Z_attn_fp8_layer_frozen_f5538a6c"
+
+[profile_runs]
+A4 = "20261203T123431Z_attn_indexer_a1643bc7"
+A4_long = "20261203T123431Z_attn_indexer_a4b3ed3d"
+A3_fp8 = "20261203T124551Z_attn_mla_fp8_60350275"
+A3_long = "20261203T233538Z_attn_mla_fp8_1922a71a"
+A3_layer_fp8 = "20261203T134403Z_attn_fp8_layer_frozen_bb1a75ba"

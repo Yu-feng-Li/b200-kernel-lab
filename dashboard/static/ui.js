@@ -8,8 +8,10 @@ export const number = (value, digits = 2) => Number.isFinite(value)
 export const pct = (value, digits = 1) => Number.isFinite(value) ? `${number(value, digits)}%` : "—";
 export const errorNumber = (value) => Number.isFinite(value) && value !== 0 && Math.abs(value) < .001
   ? value.toExponential(3) : number(value, 6);
-export const fileUrl = (id, name) => `/api/runs/${encodeURIComponent(id)}/files/${encodeURIComponent(name)}`;
+export const fileUrl = (id, name) => `/api/runs/${encodeURIComponent(id)}/files/${name.split("/").map(encodeURIComponent).join("/")}`;
 export const dtypeLabel = (dtype) => ({
+  e4m3q_e4m3p_e4m3kv: "E4M3 Q/P/KV", e4m3q_e4m3k_f32_token_scale: "E4M3 Q/K · 逐 token K scale",
+  fp8_index_fp8_mla: "E4M3 Indexer + E4M3 MLA",
   fp8q_mxfp4kv_fp8p: "FP8 Q · MXFP4 KV · FP8 P", fp8q_mxfp4k: "FP8 Q · MXFP4 K",
   bf16q_nvfp4kv: "BF16 Q · NVFP4 KV", mxfp4_qkv_fp8p: "MXFP4 QKV · FP8 P",
   mxfp4_qkvp: "MXFP4 QKVP", mx: "MXFP4", custom: "自定义",
@@ -17,6 +19,7 @@ export const dtypeLabel = (dtype) => ({
 
 export const labels = {
   cold_single: "冷缓存单次", cold_slots: "冷缓存轮转", warm_graph: "热缓存 Graph",
+  warm_graph_paired: "交错热 Graph",
   primary: "各实现主口径",
 };
 
@@ -77,6 +80,12 @@ export function plot(id, options) {
     target.textContent = "图表资源无法读取，实测值仍可在表格查阅。";
     return;
   }
+  const previous = charts.findIndex(([chart])=>chart.getDom()===target);
+  if (previous>=0) {
+    const [[old,observer]]=charts.splice(previous,1);
+    observer.disconnect();
+    old.dispose();
+  }
   const chart = window.echarts.init(target, "dark");
   chart.setOption({
     animation: false,
@@ -91,6 +100,7 @@ export function plot(id, options) {
   const observer = new ResizeObserver(() => chart.resize());
   observer.observe(target);
   charts.push([chart, observer]);
+  return chart;
 }
 
 export async function getJSON(path, signal) {

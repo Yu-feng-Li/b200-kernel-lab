@@ -34,7 +34,7 @@ def prepare(op, case, reference=True, compact=False):
         ref = x.a_bf16.float() @ x.b_bf16.float().T if reference else None
         return x, ref
     if case["operation"] == "decode_layer":
-        from integration.decode_layer import prepare_layer, reference_layer
+        from integration.layer_reference import prepare_layer, reference_layer
 
         x = prepare_layer(case)
         return x, reference_layer(case, x) if reference else None

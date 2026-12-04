@@ -1,0 +1,278 @@
+[
+  {
+    "scenario": {
+      "id": "A3_fp8_latent_k512__gaussian",
+      "selector": "A3_fp8",
+      "measurement_revision": 3,
+      "B": 64,
+      "H_q": 64,
+      "H_kv": 1,
+      "S_q": 1,
+      "S_kv": 512,
+      "D_qk": 512,
+      "D_v": 512,
+      "kv_layout": "shared_latent",
+      "q_dtype": "fp8",
+      "kv_dtype": "fp8",
+      "p_dtype": "fp8",
+      "causal": false,
+      "operation": "attention",
+      "distribution": "gaussian"
+    },
+    "implementations": [
+      {
+        "name": "FlashAttention-4 BF16",
+        "kind": "开源",
+        "dtype": "bf16",
+        "max_abs_error": 0.0020595788955688477,
+        "cosine_similarity": 0.9999977350234985,
+        "relative_l2_error": 0.002145730424672365,
+        "timing_modes": {
+          "cold_single": {
+            "launches_per_sample": 1,
+            "samples_us": [
+              271.7759907245636,
+              55.93600124120712,
+              33.02399814128876,
+              22.6879995316267,
+              22.52800017595291,
+              20.959999412298203,
+              21.503999829292297,
+              21.536000072956085,
+              21.536000072956085,
+              21.503999829292297,
+              21.536000072956085,
+              21.47199958562851,
+              21.503999829292297,
+              21.47199958562851,
+              21.60000056028366,
+              21.568000316619873,
+              21.47199958562851,
+              21.536000072956085,
+              21.503999829292297,
+              21.536000072956085,
+              21.536000072956085,
+              21.43999934196472,
+              21.503999829292297,
+              21.47199958562851,
+              21.43999934196472
+            ]
+          }
+        },
+        "timing_medium": "cold_single",
+        "samples_us": [
+          271.7759907245636,
+          55.93600124120712,
+          33.02399814128876,
+          22.6879995316267,
+          22.52800017595291,
+          20.959999412298203,
+          21.503999829292297,
+          21.536000072956085,
+          21.536000072956085,
+          21.503999829292297,
+          21.536000072956085,
+          21.47199958562851,
+          21.503999829292297,
+          21.47199958562851,
+          21.60000056028366,
+          21.568000316619873,
+          21.47199958562851,
+          21.536000072956085,
+          21.503999829292297,
+          21.536000072956085,
+          21.536000072956085,
+          21.43999934196472,
+          21.503999829292297,
+          21.47199958562851,
+          21.43999934196472
+        ],
+        "k_storage": null,
+        "m_storage": null
+      }
+    ],
+    "skipped": [
+      {
+        "name": "FlashAttention-4 BF16 · V 分片",
+        "reason": "FA4 V 分片对照仅用于 A2"
+      }
+    ],
+    "failed": [
+      {
+        "name": "mla_m64",
+        "reason": "MLIRError: Operation creation failed:\nerror: unknown: expects the memory pointed to by atom tv layout exists in the data layout. But atom v layouts computed from them are (64,32):(1@0,1@1) vs. (64,16,2):(1@0,1@1,32@1)",
+        "validation": {}
+      },
+      {
+        "name": "M64 tile 64 stages 4 panel 256",
+        "reason": "MLIRError: Operation creation failed:\nerror: unknown: expects the memory pointed to by atom tv layout exists in the data layout. But atom v layouts computed from them are (64,32):(1@0,1@1) vs. (64,16,2):(1@0,1@1,32@1)",
+        "validation": {}
+      },
+      {
+        "name": "M64 tile 128 stages 2 panel 256",
+        "reason": "MLIRError: Operation creation failed:\nerror: unknown: expects the memory pointed to by atom tv layout exists in the data layout. But atom v layouts computed from them are (128,32):(1@0,1@1) vs. (128,16,2):(1@0,1@1,32@1)",
+        "validation": {}
+      },
+      {
+        "name": "M64 tile 64 stages 3 panel 128",
+        "reason": "MLIRError: Operation creation failed:\nerror: unknown: expects the memory pointed to by atom tv layout exists in the data layout. But atom v layouts computed from them are (64,32):(1@0,1@1) vs. (64,16,2):(1@0,1@1,32@1)",
+        "validation": {}
+      }
+    ],
+    "telemetry": {
+      "thermal_warmup_ms": 421.5233459472656,
+      "before": {
+        "sm_clock_mhz": 1965.0,
+        "mem_clock_mhz": 3996.0,
+        "power_w": 235.21,
+        "temp_c": 29.84
+      },
+      "after": {
+        "sm_clock_mhz": 1965.0,
+        "mem_clock_mhz": 3996.0,
+        "power_w": 236.71,
+        "temp_c": 30.06
+      },
+      "cold_slots_before": null,
+      "cold_slots_after": null
+    }
+  },
+  {
+    "scenario": {
+      "id": "A3_long_fp8_latent_k4096__gaussian",
+      "selector": "A3_long",
+      "measurement_revision": 3,
+      "B": 64,
+      "H_q": 64,
+      "H_kv": 1,
+      "S_q": 1,
+      "S_kv": 4096,
+      "D_qk": 512,
+      "D_v": 512,
+      "kv_layout": "shared_latent",
+      "q_dtype": "fp8",
+      "kv_dtype": "fp8",
+      "p_dtype": "fp8",
+      "causal": false,
+      "operation": "attention",
+      "distribution": "gaussian"
+    },
+    "implementations": [
+      {
+        "name": "FlashAttention-4 BF16",
+        "kind": "开源",
+        "dtype": "bf16",
+        "max_abs_error": 0.0009958148002624512,
+        "cosine_similarity": 0.9999982714653015,
+        "relative_l2_error": 0.0018550680251792073,
+        "timing_modes": {
+          "cold_single": {
+            "launches_per_sample": 1,
+            "samples_us": [
+              364.6399974822998,
+              93.18400174379349,
+              74.75200295448303,
+              72.73600250482559,
+              74.5600014925003,
+              72.7040022611618,
+              72.73600250482559,
+              72.73600250482559,
+              72.73600250482559,
+              72.7040022611618,
+              72.73600250482559,
+              72.89600372314453,
+              72.80000299215317,
+              72.76800274848938,
+              72.57600128650665,
+              72.60800153017044,
+              72.64000177383423,
+              72.76800274848938,
+              72.76800274848938,
+              72.60800153017044,
+              72.80000299215317,
+              72.76800274848938,
+              72.48000055551529,
+              72.76800274848938,
+              72.73600250482559
+            ]
+          }
+        },
+        "timing_medium": "cold_single",
+        "samples_us": [
+          364.6399974822998,
+          93.18400174379349,
+          74.75200295448303,
+          72.73600250482559,
+          74.5600014925003,
+          72.7040022611618,
+          72.73600250482559,
+          72.73600250482559,
+          72.73600250482559,
+          72.7040022611618,
+          72.73600250482559,
+          72.89600372314453,
+          72.80000299215317,
+          72.76800274848938,
+          72.57600128650665,
+          72.60800153017044,
+          72.64000177383423,
+          72.76800274848938,
+          72.76800274848938,
+          72.60800153017044,
+          72.80000299215317,
+          72.76800274848938,
+          72.48000055551529,
+          72.76800274848938,
+          72.73600250482559
+        ],
+        "k_storage": null,
+        "m_storage": null
+      }
+    ],
+    "skipped": [
+      {
+        "name": "FlashAttention-4 BF16 · V 分片",
+        "reason": "FA4 V 分片对照仅用于 A2"
+      }
+    ],
+    "failed": [
+      {
+        "name": "mla_m64",
+        "reason": "MLIRError: Operation creation failed:\nerror: unknown: expects the memory pointed to by atom tv layout exists in the data layout. But atom v layouts computed from them are (64,32):(1@0,1@1) vs. (64,16,2):(1@0,1@1,32@1)",
+        "validation": {}
+      },
+      {
+        "name": "M64 tile 64 stages 4 panel 256",
+        "reason": "MLIRError: Operation creation failed:\nerror: unknown: expects the memory pointed to by atom tv layout exists in the data layout. But atom v layouts computed from them are (64,32):(1@0,1@1) vs. (64,16,2):(1@0,1@1,32@1)",
+        "validation": {}
+      },
+      {
+        "name": "M64 tile 128 stages 2 panel 256",
+        "reason": "MLIRError: Operation creation failed:\nerror: unknown: expects the memory pointed to by atom tv layout exists in the data layout. But atom v layouts computed from them are (128,32):(1@0,1@1) vs. (128,16,2):(1@0,1@1,32@1)",
+        "validation": {}
+      },
+      {
+        "name": "M64 tile 64 stages 3 panel 128",
+        "reason": "MLIRError: Operation creation failed:\nerror: unknown: expects the memory pointed to by atom tv layout exists in the data layout. But atom v layouts computed from them are (64,32):(1@0,1@1) vs. (64,16,2):(1@0,1@1,32@1)",
+        "validation": {}
+      }
+    ],
+    "telemetry": {
+      "thermal_warmup_ms": 200.7947235107422,
+      "before": {
+        "sm_clock_mhz": 1965.0,
+        "mem_clock_mhz": 3996.0,
+        "power_w": 295.27,
+        "temp_c": 34.09
+      },
+      "after": {
+        "sm_clock_mhz": 1965.0,
+        "mem_clock_mhz": 3996.0,
+        "power_w": 306.89,
+        "temp_c": 32.03
+      },
+      "cold_slots_before": null,
+      "cold_slots_after": null
+    }
+  }
+]

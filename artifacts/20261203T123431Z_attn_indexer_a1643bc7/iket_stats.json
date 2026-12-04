@@ -1,0 +1,91 @@
+{
+  "parser": "Perfetto Trace Processor",
+  "source": "iket.pftrace",
+  "phases": [
+    {
+      "name": "wait_acc_ready",
+      "count": 2048,
+      "median_ns": 640.0,
+      "p95_ns": 1600,
+      "max_ns": 1920,
+      "sum_ns": 1455872,
+      "share_pct": 53.37776004880681
+    },
+    {
+      "name": "weighted_relu_store",
+      "count": 2048,
+      "median_ns": 384.0,
+      "p95_ns": 736,
+      "max_ns": 1024,
+      "sum_ns": 843296,
+      "share_pct": 30.9184128399465
+    },
+    {
+      "name": "wait_inputs",
+      "count": 512,
+      "median_ns": 256.0,
+      "p95_ns": 992,
+      "max_ns": 1280,
+      "sum_ns": 182080,
+      "share_pct": 6.675739728277448
+    },
+    {
+      "name": "wait_query",
+      "count": 256,
+      "median_ns": 640.0,
+      "p95_ns": 1024,
+      "max_ns": 1056,
+      "sum_ns": 171328,
+      "share_pct": 6.281530844498675
+    },
+    {
+      "name": "wait_k_slot",
+      "count": 512,
+      "median_ns": 64.0,
+      "p95_ns": 64,
+      "max_ns": 64,
+      "sum_ns": 25312,
+      "share_pct": 0.9280334138958632
+    },
+    {
+      "name": "wait_acc_slot",
+      "count": 497,
+      "median_ns": 32,
+      "p95_ns": 64,
+      "max_ns": 96,
+      "sum_ns": 19040,
+      "share_pct": 0.6980782316915785
+    },
+    {
+      "name": "mma_issue",
+      "count": 462,
+      "median_ns": 32.0,
+      "p95_ns": 32,
+      "max_ns": 96,
+      "sum_ns": 15616,
+      "share_pct": 0.5725414740596475
+    },
+    {
+      "name": "tma_issue",
+      "count": 258,
+      "median_ns": 32.0,
+      "p95_ns": 32,
+      "max_ns": 32,
+      "sum_ns": 8256,
+      "share_pct": 0.3026961071872727
+    },
+    {
+      "name": "tma_query",
+      "count": 209,
+      "median_ns": 32,
+      "p95_ns": 32,
+      "max_ns": 32,
+      "sum_ns": 6688,
+      "share_pct": 0.2452073116362015
+    }
+  ],
+  "observed_track_ns": 2727488,
+  "wait_track_ns": 1853632,
+  "wait_share_pct": 67.96114226717037,
+  "denominator": "各轨道已记录阶段区间的并集之和。同步等待由 wait_* 阶段定义。"
+}

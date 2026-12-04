@@ -8,6 +8,7 @@ import json
 import math
 from pathlib import Path
 import sys
+import tomllib
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,12 +16,15 @@ START = "<!-- benchmark-results:start -->"
 END = "<!-- benchmark-results:end -->"
 DENSE = "20261125T103444Z_gemm_gemm_v6_c7b01d3e"
 FROZEN = "20261202T235033Z_gemm_gemm_v7_38d83f67"
-INDEXER = "20261125T053739Z_attn_sparse_suite_v2_3d79c53b"
-PREFILL = "20261125T113743Z_attn_mxfp4_prefill_v7_c732c61f"
-LAYER = "20261125T111232Z_attn_sparse_suite_v3_16b1ac5b"
+ATTENTION = tomllib.loads((ROOT / "configs/attn_scenarios.toml").read_text())["accepted_runs"]
+INDEXER, MLA, LAYER = (ATTENTION[key] for key in ("indexer", "mla", "layer"))
 
-MODES = {"cold_single": "冷单次", "cold_slots": "冷轮转", "warm_graph": "热 Graph"}
+MODES = {"cold_single": "冷单次", "cold_slots": "冷轮转", "warm_graph": "热 Graph",
+         "warm_graph_paired": "配对热 Graph"}
 FORMATS = {
+    "e4m3q_e4m3k_f32_token_scale": "E4M3 Q/K · FP32 逐 token K scale",
+    "fp8_index_fp8_mla": "E4M3 Indexer（逐 token K scale）· E4M3 MLA（单位 Q/KV scale）",
+    "e4m3q_e4m3p_e4m3kv": "E4M3 Q/P/KV · 单位 Q/KV scale",
     "mxfp4": "MXFP4",
     "nvfp4": "NVFP4",
     "bf16": "BF16",
@@ -59,29 +63,22 @@ RESULTS = (
     Evidence("G6", "G6_dsv41_q_a_proj_splitk", FROZEN, "warm_graph", "nvfp4", custom="gemm_v7"),
     Evidence("G7", "G7_moe_grouped_decode", "20261125T104247Z_gemm_grouped_gemm_v2_e315cdfb",
              "warm_graph", "nvfp4"),
-    Evidence("A1", "A1_dsv41_baseline_prefill_mxfp4", PREFILL),
-    Evidence("A1_long", "A1_long_prefill", PREFILL),
-    Evidence("A2", "A2_dsv41_main_prefill_d512_mxfp4", "20261125T112834Z_attn_prefill_suite_v2_0a4b40e1"),
-    Evidence("A3", "A3_sweep_B64_K512", "20261125T110108Z_attn_sparse_suite_v3_cd69d14a"),
-    Evidence("A4", "A4_dsv41_indexer_decode_long_ctx", INDEXER, "cold_slots"),
-    Evidence("A4_long", "A4_long_indexer", INDEXER, "cold_slots"),
-    Evidence("A4_to_A3", "A4_to_A3_sparse_decode", LAYER, "warm_graph",
-             wrapped_baseline="Sparse · FlashInfer FP8 + Top-K + FA4 BF16"),
-    Evidence("A3_layer", "A3_projected_decode_layer", LAYER, "warm_graph",
-             wrapped_baseline="Layer · shared Indexer v3 + FA4 BF16"),
+    Evidence("A4", "A4_dsv41_indexer_decode_long_ctx", INDEXER, "cold_slots", custom="indexer_fp8"),
+    Evidence("A4_long", "A4_long_indexer", INDEXER, "cold_slots", custom="indexer_fp8"),
+    Evidence("A3 · Gaussian", "A3_fp8_latent_k512__gaussian", MLA, "warm_graph_paired",
+             wrapped_baseline="FlashInfer FP8 latent MLA", custom="mla_fp8"),
+    Evidence("A3_long · Gaussian", "A3_long_fp8_latent_k4096__gaussian", ATTENTION["mla_long"], "warm_graph_paired",
+             wrapped_baseline="FlashInfer FP8 latent MLA", custom="mla_fp8"),
+    Evidence("A3_layer", "A3_layer_fp8_decode", LAYER, "warm_graph_paired",
+             wrapped_baseline="FlashInfer FP8 Indexer + FP8 MLA", custom="fp8_layer_frozen"),
 )
 
 DISPLAY_NAMES = {
     ("G5 MX", "CLC N sw8"): "gemm_v5 · CLC N sw8",
     ("G7", "Native 128x192 CLC input order"): "Grouped v2 · 输入顺序",
-    ("A1", "A1 paired heads KV3 P1"): "Prefill v7 · 双 Q 头",
-    ("A1_long", "A1 paired heads KV3 P1"): "Prefill v7 · 双 Q 头",
-    ("A2", "A2 E4M3 P scalar panel256"): "D512 Prefill v2 · 256 通道",
-    ("A3", "sparse_suite_v3"): "MLA v5",
-    ("A4", "sparse_suite_v2"): "Indexer v3",
-    ("A4_long", "sparse_suite_v2"): "Indexer v3",
-    ("A4_to_A3", "sparse_suite_v3"): "Indexer v3 + MLA v5",
-    ("A3_layer", "sparse_suite_v3"): "投影 + Indexer v3 + MLA v5",
+    ("A4", "indexer_fp8"): "E4M3 Indexer",
+    ("A4_long", "indexer_fp8"): "E4M3 Indexer",
+    ("A3_layer", "fp8_layer_frozen"): "融合缓存写入 + Indexer + 按索引读 MLA",
 }
 
 
@@ -113,7 +110,8 @@ def matched_pair(group, evidence):
         if not math.isfinite(latency) or latency <= 0:
             raise ValueError(f"{evidence.run_id}: invalid {evidence.mode} latency for {row['name']}")
         if row["kind"] in LIBRARY_KINDS or row["name"] == evidence.wrapped_baseline:
-            libraries.append((latency, row))
+            if evidence.wrapped_baseline is None or row["name"] == evidence.wrapped_baseline:
+                libraries.append((latency, row))
         elif row["kind"] in LOCAL_KINDS and evidence.custom in (None, row["name"]):
             local.append((latency, row))
     if not local or not libraries:
@@ -144,10 +142,15 @@ def error_pair(ours, library):
 
 def render_row(artifacts, evidence):
     relative_path = Path(evidence.run_id) / "bench_metrics.json"
+    if evidence.scene.startswith("A"):
+        status = read_batch(artifacts / evidence.run_id / "status.json")
+        if status.get("state") != "passed":
+            raise ValueError(f"{evidence.run_id}: Attention evidence requires a passed run")
     group = select_group(read_batch(artifacts / relative_path), evidence)
     (our_us, ours), (library_us, library) = matched_pair(group, evidence)
     formats = " / ".join(dict.fromkeys(FORMATS[row["dtype"]] for row in (ours, library)))
     name = DISPLAY_NAMES.get((evidence.scene, ours["name"]), ours["name"])
+    library_name = DISPLAY_NAMES.get((evidence.scene, library["name"]), library["name"])
     ratio = f"{library_us / our_us:.3f}×"
     if evidence.scene == "G5 MX":
         if ours.get("timing_medium") != evidence.mode:
@@ -155,7 +158,7 @@ def render_row(artifacts, evidence):
         ratio += f" · 峰值 {ours['dense_fp4_peak_pct']:.1f}%"
     columns = (
         evidence.scene, shape(group["scenario"]), formats, MODES[evidence.mode],
-        f"{name} **{our_us:,.3f}**", f"{library['name']} **{library_us:,.3f}**",
+        f"{name} **{our_us:,.3f}**", f"{library_name} **{library_us:,.3f}**",
         ratio, error_pair(ours, library), f"[数据](artifacts/{relative_path.as_posix()})",
     )
     return "| " + " | ".join(s.replace("|", r"\|") for s in columns) + " |"

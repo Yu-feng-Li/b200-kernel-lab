@@ -1,0 +1,241 @@
+{
+  "parser": "NVIDIA ncu_report",
+  "source": "report.ncu-rep",
+  "actions": [
+    {
+      "kernel": "kernel_cutlass_decode_TiledMMA_ThrLayoutVMNK11110000_PermutationMNK____MMAAtom_ThrID10_ShapeMNK646432_TVLayoutA1643264164_TVLayoutB1643264164_TVLayoutC1646464164_TiledMMA_ThrLayoutVMNK111_0",
+      "counters": {
+        "duration_ns": 42144.0,
+        "read_bytes": 136386304.0,
+        "write_bytes": 5723136.0,
+        "compute_sol": 44.57779872095958,
+        "memory_sol": 44.006452942668695,
+        "dram_sol": 44.006452942668695,
+        "l2_hit": 12.25593382961779,
+        "l2_tex_read_sectors": 4325376.0,
+        "l2_tex_read_hits": 41180.0,
+        "l2_read_sectors": 6480516.0,
+        "l2_write_sectors": 1576747.0,
+        "registers_per_thread": 90,
+        "shared_bytes_per_cta": 173824,
+        "threads_per_cta": 448,
+        "cta_count": 128,
+        "waves_per_sm": 0.8648648648648649,
+        "occupancy": 21.61738718208704,
+        "tensor_active": 49.58946821573852,
+        "xu_pipe_active": 13.196416102332758,
+        "sm_active": 76.8534064705103,
+        "shared_wavefronts": 182016,
+        "shared_wavefronts_excessive": 0,
+        "register_spill_loads": 0,
+        "register_spill_stores": 0,
+        "dram_gbps": 3371.996962794229
+      },
+      "stalls": [
+        {
+          "name": "long_scoreboard",
+          "value": 48.09402709258831
+        },
+        {
+          "name": "barrier",
+          "value": 12.686150605604388
+        },
+        {
+          "name": "wait",
+          "value": 11.606864551885913
+        },
+        {
+          "name": "short_scoreboard",
+          "value": 10.84842471243123
+        },
+        {
+          "name": "mio_throttle",
+          "value": 2.42292433082652
+        },
+        {
+          "name": "not_selected",
+          "value": 1.843368028075988
+        },
+        {
+          "name": "math_pipe_throttle",
+          "value": 1.77878857244629
+        },
+        {
+          "name": "lg_throttle",
+          "value": 0.02611175247214089
+        }
+      ],
+      "peaks": {
+        "dram__bytes.sum.peak_sustained_elapsed.per_second": 7662505694760.82,
+        "sm__ops_path_tensor_src_fp4_dst_fp32.sum.peak_sustained_elapsed.per_second": 1.711399925892179e+16,
+        "derived__sm__ops_path_tensor_src_fp4_dst_fp32.sum.peak_sustained_elapsed.per_second": null
+      },
+      "long_scoreboard_sites": [
+        {
+          "pc": "0x2b68f994ac00",
+          "samples": 461,
+          "instruction": "@!P1  BRA 0x2b68f994e690",
+          "file": "/root/kernels/attention/mla_m64.py",
+          "line": 186
+        },
+        {
+          "pc": "0x2b68f994b490",
+          "samples": 147,
+          "instruction": "@!P1  BRA 0x2b68f994e740",
+          "file": "/root/kernels/attention/mla_m64.py",
+          "line": 232
+        },
+        {
+          "pc": "0x2b68f994acb0",
+          "samples": 120,
+          "instruction": "@!P0  BRA 0x2b68f994e6e0",
+          "file": "/root/kernels/attention/mla_m64.py",
+          "line": 193
+        },
+        {
+          "pc": "0x2b68f994b730",
+          "samples": 105,
+          "instruction": "@!P1  BRA 0x2b68f994e790",
+          "file": "/root/kernels/attention/mla_m64.py",
+          "line": 76
+        },
+        {
+          "pc": "0x2b68f994a7a0",
+          "samples": 27,
+          "instruction": "@!P0  BRA 0x2b68f994e630",
+          "file": "/root/kernels/attention/mla_m64.py",
+          "line": 76
+        },
+        {
+          "pc": "0x2b68f994e010",
+          "samples": 23,
+          "instruction": "      WARPSYNC.ALL",
+          "file": "/root/kernels/attention/mla_m64.py",
+          "line": 285
+        },
+        {
+          "pc": "0x2b68f994c0d0",
+          "samples": 16,
+          "instruction": "@!P0  BRA 0x2b68f994e7f0",
+          "file": "/root/kernels/attention/mla_m64.py",
+          "line": 289
+        },
+        {
+          "pc": "0x2b68f994db60",
+          "samples": 15,
+          "instruction": "      FMUL R44, R0, R32",
+          "file": "/root/kernels/attention/mla_m64.py",
+          "line": 276
+        }
+      ],
+      "nvtx": []
+    },
+    {
+      "kernel": "merge_head_tiles",
+      "counters": {
+        "duration_ns": 7520.0,
+        "read_bytes": 16815616.0,
+        "write_bytes": 0.0,
+        "compute_sol": 9.710613696285458,
+        "memory_sol": 29.385764774303226,
+        "dram_sol": 29.385764774303226,
+        "l2_hit": 0.46030737124485455,
+        "l2_tex_read_sectors": 528840.0,
+        "l2_tex_read_hits": 3160.0,
+        "l2_read_sectors": 793276.0,
+        "l2_write_sectors": 196613.0,
+        "registers_per_thread": 44,
+        "shared_bytes_per_cta": 1056,
+        "threads_per_cta": 128,
+        "cta_count": 1024,
+        "waves_per_sm": 0.6918918918918919,
+        "occupancy": 35.30653673797916,
+        "tensor_active": 0.0,
+        "xu_pipe_active": 3.6189308250561485,
+        "sm_active": 52.87256127526548,
+        "shared_wavefronts": 24576,
+        "shared_wavefronts_excessive": 0,
+        "register_spill_loads": 0,
+        "register_spill_stores": 0,
+        "dram_gbps": 2236.1191489361704
+      },
+      "stalls": [
+        {
+          "name": "long_scoreboard",
+          "value": 65.14759047637129
+        },
+        {
+          "name": "barrier",
+          "value": 7.7309702282297925
+        },
+        {
+          "name": "wait",
+          "value": 2.7853009865346836
+        },
+        {
+          "name": "short_scoreboard",
+          "value": 2.7839932305796293
+        },
+        {
+          "name": "mio_throttle",
+          "value": 2.0245585422711865
+        },
+        {
+          "name": "not_selected",
+          "value": 1.4459545516910417
+        },
+        {
+          "name": "math_pipe_throttle",
+          "value": 0.5658868069603973
+        },
+        {
+          "name": "lg_throttle",
+          "value": 0.0
+        }
+      ],
+      "peaks": {
+        "dram__bytes.sum.peak_sustained_elapsed.per_second": 7609531914893.617,
+        "sm__ops_path_tensor_src_fp4_dst_fp32.sum.peak_sustained_elapsed.per_second": 1.86556938893617e+16,
+        "derived__sm__ops_path_tensor_src_fp4_dst_fp32.sum.peak_sustained_elapsed.per_second": null
+      },
+      "long_scoreboard_sites": [
+        {
+          "pc": "0x2b68f994fab0",
+          "samples": 73,
+          "instruction": "      FFMA R31, R2, R15, RZ",
+          "file": "/root/kernels/attention/mla_scores.py",
+          "line": 70
+        },
+        {
+          "pc": "0x2b68f994ff70",
+          "samples": 56,
+          "instruction": "      FFMA R24, R21, R24, R3",
+          "file": "/root/kernels/attention/mla_scores.py",
+          "line": 70
+        },
+        {
+          "pc": "0x2b68f994fb70",
+          "samples": 27,
+          "instruction": "      FFMA R2, R20, R24, R17",
+          "file": "/root/kernels/attention/mla_scores.py",
+          "line": 70
+        },
+        {
+          "pc": "0x2b68f994f7a0",
+          "samples": 20,
+          "instruction": "      SHFL.BFLY PT, R21, R34, 0x8, 0x1f",
+          "file": "/usr/local/lib/python3.12/site-packages/triton/language/standard.py",
+          "line": 189
+        },
+        {
+          "pc": "0x2b68f994ffc0",
+          "samples": 1,
+          "instruction": "      FFMA R16, R21, R16, R20",
+          "file": "/root/kernels/attention/mla_scores.py",
+          "line": 70
+        }
+      ],
+      "nvtx": []
+    }
+  ]
+}

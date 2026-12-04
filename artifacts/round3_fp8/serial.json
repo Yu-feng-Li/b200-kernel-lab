@@ -1,0 +1,449 @@
+{
+  "run": "20261203T232714Z_attn_breakdown_serial_ea24dcfe",
+  "cta": [
+    0,
+    0,
+    0
+  ],
+  "launch": 0,
+  "iteration_zero_based": 15,
+  "anchor": "warp0.softmax_quantize_p.start",
+  "cycles_ns": [
+    1184,
+    1152
+  ],
+  "median_cycle_ns": 1152,
+  "iterations": 64,
+  "anchor_span_ns": 70624,
+  "head_ns": 1888,
+  "tail_ns": 2272,
+  "cta_span_ns": 74784,
+  "rows": [
+    {
+      "warp": 5,
+      "phase": "wait_kv_slot",
+      "start_ns": -960,
+      "end_ns": 128
+    },
+    {
+      "warp": 2,
+      "phase": "wait_p_slot",
+      "start_ns": -384,
+      "end_ns": 160
+    },
+    {
+      "warp": 3,
+      "phase": "wait_p_slot",
+      "start_ns": -384,
+      "end_ns": 160
+    },
+    {
+      "warp": 1,
+      "phase": "softmax_quantize_p",
+      "start_ns": 0,
+      "end_ns": 32
+    },
+    {
+      "warp": 0,
+      "phase": "softmax_quantize_p",
+      "start_ns": 0,
+      "end_ns": 64
+    },
+    {
+      "warp": 4,
+      "phase": "wait_inputs",
+      "start_ns": 0,
+      "end_ns": 96
+    },
+    {
+      "warp": 0,
+      "phase": "wait_p_slot",
+      "start_ns": 64,
+      "end_ns": 160
+    },
+    {
+      "warp": 1,
+      "phase": "wait_p_slot",
+      "start_ns": 64,
+      "end_ns": 160
+    },
+    {
+      "warp": 4,
+      "phase": "qk_mma",
+      "start_ns": 96,
+      "end_ns": 448
+    },
+    {
+      "warp": 5,
+      "phase": "tma_issue_latent",
+      "start_ns": 160,
+      "end_ns": 192
+    },
+    {
+      "warp": 0,
+      "phase": "local_peak",
+      "start_ns": 160,
+      "end_ns": 224
+    },
+    {
+      "warp": 1,
+      "phase": "local_peak",
+      "start_ns": 160,
+      "end_ns": 224
+    },
+    {
+      "warp": 2,
+      "phase": "local_peak",
+      "start_ns": 160,
+      "end_ns": 224
+    },
+    {
+      "warp": 3,
+      "phase": "local_peak",
+      "start_ns": 160,
+      "end_ns": 224
+    },
+    {
+      "warp": 2,
+      "phase": "wait_row_max",
+      "start_ns": 224,
+      "end_ns": 288
+    },
+    {
+      "warp": 3,
+      "phase": "wait_row_max",
+      "start_ns": 224,
+      "end_ns": 288
+    },
+    {
+      "warp": 5,
+      "phase": "wait_kv_slot",
+      "start_ns": 224,
+      "end_ns": 1312
+    },
+    {
+      "warp": 0,
+      "phase": "wait_row_max",
+      "start_ns": 256,
+      "end_ns": 288
+    },
+    {
+      "warp": 1,
+      "phase": "wait_row_max",
+      "start_ns": 256,
+      "end_ns": 288
+    },
+    {
+      "warp": 3,
+      "phase": "exp_pack",
+      "start_ns": 320,
+      "end_ns": 576
+    },
+    {
+      "warp": 0,
+      "phase": "exp_pack",
+      "start_ns": 320,
+      "end_ns": 608
+    },
+    {
+      "warp": 1,
+      "phase": "exp_pack",
+      "start_ns": 320,
+      "end_ns": 608
+    },
+    {
+      "warp": 2,
+      "phase": "exp_pack",
+      "start_ns": 320,
+      "end_ns": 608
+    },
+    {
+      "warp": 4,
+      "phase": "wait_probability",
+      "start_ns": 576,
+      "end_ns": 1088
+    },
+    {
+      "warp": 0,
+      "phase": "wait_pv",
+      "start_ns": 640,
+      "end_ns": 672
+    },
+    {
+      "warp": 1,
+      "phase": "wait_pv",
+      "start_ns": 640,
+      "end_ns": 672
+    },
+    {
+      "warp": 2,
+      "phase": "wait_qk",
+      "start_ns": 672,
+      "end_ns": 736
+    },
+    {
+      "warp": 3,
+      "phase": "wait_qk",
+      "start_ns": 672,
+      "end_ns": 736
+    },
+    {
+      "warp": 1,
+      "phase": "correct_o",
+      "start_ns": 672,
+      "end_ns": 1024
+    },
+    {
+      "warp": 0,
+      "phase": "correct_o",
+      "start_ns": 704,
+      "end_ns": 1024
+    },
+    {
+      "warp": 2,
+      "phase": "softmax_quantize_p",
+      "start_ns": 736,
+      "end_ns": 800
+    },
+    {
+      "warp": 3,
+      "phase": "softmax_quantize_p",
+      "start_ns": 736,
+      "end_ns": 800
+    },
+    {
+      "warp": 2,
+      "phase": "wait_p_slot",
+      "start_ns": 800,
+      "end_ns": 1312
+    },
+    {
+      "warp": 3,
+      "phase": "wait_p_slot",
+      "start_ns": 800,
+      "end_ns": 1312
+    },
+    {
+      "warp": 4,
+      "phase": "pv_mma",
+      "start_ns": 1088,
+      "end_ns": 1120
+    },
+    {
+      "warp": 1,
+      "phase": "wait_qk",
+      "start_ns": 1088,
+      "end_ns": 1152
+    },
+    {
+      "warp": 0,
+      "phase": "wait_qk",
+      "start_ns": 1120,
+      "end_ns": 1152
+    },
+    {
+      "warp": 1,
+      "phase": "softmax_quantize_p",
+      "start_ns": 1152,
+      "end_ns": 1216
+    },
+    {
+      "warp": 0,
+      "phase": "softmax_quantize_p",
+      "start_ns": 1184,
+      "end_ns": 1216
+    },
+    {
+      "warp": 4,
+      "phase": "wait_inputs",
+      "start_ns": 1184,
+      "end_ns": 1248
+    },
+    {
+      "warp": 0,
+      "phase": "wait_p_slot",
+      "start_ns": 1216,
+      "end_ns": 1312
+    },
+    {
+      "warp": 1,
+      "phase": "wait_p_slot",
+      "start_ns": 1216,
+      "end_ns": 1312
+    },
+    {
+      "warp": 4,
+      "phase": "qk_mma",
+      "start_ns": 1248,
+      "end_ns": 1600
+    },
+    {
+      "warp": 2,
+      "phase": "local_peak",
+      "start_ns": 1312,
+      "end_ns": 1376
+    },
+    {
+      "warp": 5,
+      "phase": "tma_issue_latent",
+      "start_ns": 1312,
+      "end_ns": 1376
+    },
+    {
+      "warp": 0,
+      "phase": "local_peak",
+      "start_ns": 1344,
+      "end_ns": 1376
+    },
+    {
+      "warp": 3,
+      "phase": "local_peak",
+      "start_ns": 1344,
+      "end_ns": 1376
+    },
+    {
+      "warp": 1,
+      "phase": "local_peak",
+      "start_ns": 1344,
+      "end_ns": 1408
+    },
+    {
+      "warp": 2,
+      "phase": "wait_row_max",
+      "start_ns": 1376,
+      "end_ns": 1440
+    },
+    {
+      "warp": 3,
+      "phase": "wait_row_max",
+      "start_ns": 1376,
+      "end_ns": 1440
+    },
+    {
+      "warp": 5,
+      "phase": "wait_kv_slot",
+      "start_ns": 1376,
+      "end_ns": 2496
+    },
+    {
+      "warp": 0,
+      "phase": "wait_row_max",
+      "start_ns": 1408,
+      "end_ns": 1440
+    },
+    {
+      "warp": 1,
+      "phase": "wait_row_max",
+      "start_ns": 1408,
+      "end_ns": 1440
+    },
+    {
+      "warp": 1,
+      "phase": "exp_pack",
+      "start_ns": 1472,
+      "end_ns": 1760
+    },
+    {
+      "warp": 2,
+      "phase": "exp_pack",
+      "start_ns": 1472,
+      "end_ns": 1760
+    },
+    {
+      "warp": 3,
+      "phase": "exp_pack",
+      "start_ns": 1472,
+      "end_ns": 1760
+    },
+    {
+      "warp": 0,
+      "phase": "exp_pack",
+      "start_ns": 1472,
+      "end_ns": 1792
+    },
+    {
+      "warp": 4,
+      "phase": "wait_probability",
+      "start_ns": 1728,
+      "end_ns": 2240
+    },
+    {
+      "warp": 0,
+      "phase": "wait_pv",
+      "start_ns": 1792,
+      "end_ns": 1856
+    },
+    {
+      "warp": 1,
+      "phase": "wait_pv",
+      "start_ns": 1792,
+      "end_ns": 1856
+    },
+    {
+      "warp": 2,
+      "phase": "wait_qk",
+      "start_ns": 1856,
+      "end_ns": 1888
+    },
+    {
+      "warp": 3,
+      "phase": "wait_qk",
+      "start_ns": 1856,
+      "end_ns": 1888
+    },
+    {
+      "warp": 0,
+      "phase": "correct_o",
+      "start_ns": 1856,
+      "end_ns": 2176
+    },
+    {
+      "warp": 1,
+      "phase": "correct_o",
+      "start_ns": 1856,
+      "end_ns": 2176
+    },
+    {
+      "warp": 2,
+      "phase": "softmax_quantize_p",
+      "start_ns": 1920,
+      "end_ns": 1952
+    },
+    {
+      "warp": 3,
+      "phase": "softmax_quantize_p",
+      "start_ns": 1920,
+      "end_ns": 1952
+    },
+    {
+      "warp": 2,
+      "phase": "wait_p_slot",
+      "start_ns": 1952,
+      "end_ns": 2496
+    },
+    {
+      "warp": 3,
+      "phase": "wait_p_slot",
+      "start_ns": 1984,
+      "end_ns": 2496
+    },
+    {
+      "warp": 4,
+      "phase": "pv_mma",
+      "start_ns": 2240,
+      "end_ns": 2272
+    },
+    {
+      "warp": 1,
+      "phase": "wait_qk",
+      "start_ns": 2272,
+      "end_ns": 2304
+    },
+    {
+      "warp": 0,
+      "phase": "wait_qk",
+      "start_ns": 2272,
+      "end_ns": 2336
+    }
+  ]
+}

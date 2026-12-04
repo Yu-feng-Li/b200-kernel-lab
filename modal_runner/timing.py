@@ -169,7 +169,7 @@ def slot_sequence_samples(torch, sequences, policy, flush):
     return event_samples(torch, groups, policy, flush), "cuda_graph"
 
 
-def measure(ready, flush, policy, *, paired_graph=False):
+def measure(ready, flush, policy, *, paired_graph=False, require_slots=False):
     import torch
 
     warmup_ms = thermal_warmup(torch)
@@ -187,7 +187,7 @@ def measure(ready, flush, policy, *, paired_graph=False):
         row["timing_modes"] = {"cold_single": dict(launches_per_sample=1, samples_us=samples)}
         row["timing_medium"] = "cold_single"
         row["samples_us"] = samples
-        if policy.get("timing", "single") != "single" and median(samples) < 50:
+        if policy.get("timing", "single") != "single" and (require_slots or median(samples) < 50):
             fast.append((row, launch, build_slot, slot_count(median(samples))))
     if fast:
         # Build descriptors and capture distinct addresses before the timed ranges.

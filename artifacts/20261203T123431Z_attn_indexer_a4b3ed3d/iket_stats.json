@@ -1,0 +1,91 @@
+{
+  "parser": "Perfetto Trace Processor",
+  "source": "iket.pftrace",
+  "phases": [
+    {
+      "name": "weighted_relu_store",
+      "count": 16384,
+      "median_ns": 1088.0,
+      "p95_ns": 2272,
+      "max_ns": 4128,
+      "sum_ns": 19744192,
+      "share_pct": 55.704058141109556
+    },
+    {
+      "name": "wait_acc_ready",
+      "count": 16384,
+      "median_ns": 64.0,
+      "p95_ns": 2240,
+      "max_ns": 5440,
+      "sum_ns": 5817376,
+      "share_pct": 16.412494921681038
+    },
+    {
+      "name": "wait_k_slot",
+      "count": 4096,
+      "median_ns": 736.0,
+      "p95_ns": 2976,
+      "max_ns": 5216,
+      "sum_ns": 4401344,
+      "share_pct": 12.417460389112083
+    },
+    {
+      "name": "wait_inputs",
+      "count": 4096,
+      "median_ns": 832.0,
+      "p95_ns": 2784,
+      "max_ns": 4736,
+      "sum_ns": 4243136,
+      "share_pct": 11.971110007673905
+    },
+    {
+      "name": "wait_query",
+      "count": 512,
+      "median_ns": 928.0,
+      "p95_ns": 2432,
+      "max_ns": 2560,
+      "sum_ns": 628864,
+      "share_pct": 1.7742066537263574
+    },
+    {
+      "name": "wait_acc_slot",
+      "count": 4055,
+      "median_ns": 32,
+      "p95_ns": 384,
+      "max_ns": 2336,
+      "sum_ns": 358080,
+      "share_pct": 1.0102469191531622
+    },
+    {
+      "name": "mma_issue",
+      "count": 3903,
+      "median_ns": 32,
+      "p95_ns": 96,
+      "max_ns": 256,
+      "sum_ns": 162880,
+      "share_pct": 0.45953144043696115
+    },
+    {
+      "name": "tma_issue",
+      "count": 2326,
+      "median_ns": 32.0,
+      "p95_ns": 32,
+      "max_ns": 64,
+      "sum_ns": 75328,
+      "share_pct": 0.21252200604884214
+    },
+    {
+      "name": "tma_query",
+      "count": 417,
+      "median_ns": 32,
+      "p95_ns": 32,
+      "max_ns": 64,
+      "sum_ns": 13600,
+      "share_pct": 0.03836952105809597
+    }
+  ],
+  "observed_track_ns": 35444800,
+  "wait_track_ns": 15448800,
+  "wait_share_pct": 43.585518891346545,
+  "denominator": "各轨道已记录阶段区间的并集之和。同步等待由 wait_* 阶段定义。"
+}

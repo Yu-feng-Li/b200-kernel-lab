@@ -1,0 +1,142 @@
+{
+  "parser": "NVIDIA ncu_report",
+  "source": "report.ncu-repz",
+  "actions": [
+    {
+      "kernel": "kernel_cutlass_index_tiles_TiledMMA_ThrLayoutVMNK11110000_PermutationMNK____MMAAtom_ThrID10_ShapeMNK1283232_TVLayoutA1128321281128_TVLayoutB1323232132_TVLayoutC1128321281128_CopyAtom_ThrI_0",
+      "counters": {
+        "duration_ns": 17024.0,
+        "read_bytes": 69252096.0,
+        "write_bytes": 706560.0,
+        "compute_sol": 16.76294408852021,
+        "memory_sol": 53.716240122655975,
+        "dram_sol": 53.716240122655975,
+        "l2_hit": 0.6563970476067543,
+        "l2_tex_read_sectors": 2183297.0,
+        "l2_tex_read_hits": 19152.0,
+        "l2_read_sectors": 3268299.0,
+        "l2_write_sectors": 98318.0,
+        "registers_per_thread": 78,
+        "shared_bytes_per_cta": 38016,
+        "threads_per_cta": 192,
+        "cta_count": 512,
+        "waves_per_sm": 0.8648648648648649,
+        "occupancy": 27.1896136111902,
+        "tensor_active": 7.815850006186634,
+        "xu_pipe_active": 0.0,
+        "sm_active": 72.46202878686992,
+        "shared_wavefronts": 7168,
+        "shared_wavefronts_excessive": 0,
+        "register_spill_loads": 0,
+        "register_spill_stores": 0,
+        "dram_gbps": 4109.413533834587
+      },
+      "stalls": [
+        {
+          "name": "long_scoreboard",
+          "value": 75.445656905407
+        },
+        {
+          "name": "barrier",
+          "value": 8.68423296665814
+        },
+        {
+          "name": "wait",
+          "value": 5.669745350565582
+        },
+        {
+          "name": "short_scoreboard",
+          "value": 2.547803070371255
+        },
+        {
+          "name": "not_selected",
+          "value": 0.4583117895877436
+        },
+        {
+          "name": "math_pipe_throttle",
+          "value": 0.22821814610691316
+        },
+        {
+          "name": "mio_throttle",
+          "value": 0.1896278984012845
+        },
+        {
+          "name": "lg_throttle",
+          "value": 0.0
+        }
+      ],
+      "peaks": {
+        "dram__bytes.sum.peak_sustained_elapsed.per_second": 7650225563909.774,
+        "sm__ops_path_tensor_src_fp4_dst_fp32.sum.peak_sustained_elapsed.per_second": 1.7818516210526318e+16,
+        "derived__sm__ops_path_tensor_src_fp4_dst_fp32.sum.peak_sustained_elapsed.per_second": null
+      },
+      "long_scoreboard_sites": [
+        {
+          "pc": "0x2ad349c90740",
+          "samples": 391,
+          "instruction": "      FMUL R3, R3, R68",
+          "file": "/root/kernels/attention/indexer_fp8.py",
+          "line": 143
+        },
+        {
+          "pc": "0x2ad349c902e0",
+          "samples": 152,
+          "instruction": "@!P0  BRA 0x2ad349c90bb0",
+          "file": "/root/kernels/attention/indexer_fp8.py",
+          "line": 129
+        },
+        {
+          "pc": "0x2ad349c8feb0",
+          "samples": 20,
+          "instruction": "@!P0  BRA 0x2ad349c90af0",
+          "file": "/root/kernels/attention/indexer_fp8.py",
+          "line": 100
+        },
+        {
+          "pc": "0x2ad349c8f330",
+          "samples": 6,
+          "instruction": "",
+          "file": null,
+          "line": null
+        },
+        {
+          "pc": "0x2ad349c8f370",
+          "samples": 4,
+          "instruction": "",
+          "file": null,
+          "line": null
+        },
+        {
+          "pc": "0x2ad349c8ff40",
+          "samples": 3,
+          "instruction": "@!P0  BRA 0x2ad349c90b50",
+          "file": "/root/kernels/attention/indexer_fp8.py",
+          "line": 103
+        },
+        {
+          "pc": "0x2ad349c8f770",
+          "samples": 2,
+          "instruction": "      BAR.SYNC.DEFER_BLOCKING 0x0",
+          "file": "/root/kernels/attention/indexer_fp8.py",
+          "line": 62
+        },
+        {
+          "pc": "0x2ad349c90d90",
+          "samples": 1,
+          "instruction": "",
+          "file": null,
+          "line": null
+        }
+      ],
+      "nvtx": [],
+      "roofline": {
+        "intensity": 61.39293607927517,
+        "tflops": 252.28896240601503,
+        "dram_peak_gbps": 7650.225563909775,
+        "tensor_peak_tflops": 17818.51621052632,
+        "work": "逻辑 FLOP，排除填充",
+        "traffic": "NCU 实测 DRAM 读写总字节数"
+      }
+    }
+  ]
+}

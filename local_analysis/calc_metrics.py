@@ -60,6 +60,8 @@ def effective_bytes(case, dtype):
         )
         if dtype == "fp8q_mxfp4kv_fp8p":
             query_bytes, latent_bytes = d, d // 2 + d // 32
+        elif dtype in ("e4m3q_e4m3p_e4m3kv", "fp8") and case.get("kv_dtype") == "fp8":
+            query_bytes, latent_bytes = d, d
         elif dtype == "bf16q_nvfp4kv" and d == 512:
             query_bytes, latent_bytes = 2 * d, 384
         elif dtype == "bf16":
@@ -70,7 +72,7 @@ def effective_bytes(case, dtype):
     b, hq, hk, q, kv, d, dv = (
         case[key] for key in ("B", "H_q", "H_kv", "S_q", "S_kv", "D_qk", "D_v")
     )
-    if case["operation"] == "index_scores" and dtype in ("fp8q_mxfp4k", "fp8"):
+    if case["operation"] == "index_scores" and dtype in ("fp8q_mxfp4k", "e4m3q_e4m3k_f32_token_scale", "fp8"):
         key_bytes, weight_bytes = (d // 2 + d // 32, 2) if dtype == "fp8q_mxfp4k" else (d + 4, 4)
         return b * (hq * q * (d + weight_bytes) + hk * kv * key_bytes + 4 * q * kv)
     if dtype != "bf16":

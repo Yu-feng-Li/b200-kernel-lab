@@ -23,6 +23,13 @@ class ReadmeTablesTest(unittest.TestCase):
         self.assertEqual((custom_us, custom["name"]), (5, "custom"))
         self.assertEqual((library_us, library["name"]), (8, "target-library"))
 
+    def test_fp8_mla_keeps_higher_precision_reference_out_of_main_ratio(self):
+        rows = [dict(name=name, kind=kind, dtype=dtype, timing_modes={"cold_single": {"median_us": us}})
+                for name, kind, dtype, us in (("native", "研发", "e4m3q_e4m3p_e4m3kv", 4),
+                                              ("FA4", "开源", "bf16", 2), ("FlashInfer", "开源", "fp8", 5))]
+        evidence = Evidence("A3", "case", "frozen", wrapped_baseline="FlashInfer", custom="native")
+        self.assertEqual(matched_pair({"implementations": rows}, evidence)[1][1]["name"], "FlashInfer")
+
     def test_generated_block_replacement_preserves_surrounding_prose(self):
         draft = f"before\n{START}\nold\n{END}\nafter\n"
         self.assertEqual(replace_table(draft, "new"), f"before\n{START}\nnew\n{END}\nafter\n")

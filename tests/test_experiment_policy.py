@@ -5,7 +5,6 @@ from lab import scenarios
 from local_analysis.calc_metrics import latency_statistics
 from modal_runner.timing import MAX_SLOTS, TARGET_US, hardware_sample, measure_warm_graphs, slot_count
 from run import parser
-from lab.mla_policy import decode_resources
 from lab.gemm_policy import expert_tile_ends, initial_gemm_policy
 
 
@@ -21,27 +20,13 @@ class ExperimentPolicyTest(unittest.TestCase):
         self.assertEqual(initial_gemm_policy(scenarios("gemm", "G5")[0])["swizzle_size"], 4)
         self.assertEqual(initial_gemm_policy(scenarios("gemm", "G4")[0])["tile"], (256, 256))
 
-    def test_decode_resource_admission(self):
-        self.assertEqual(decode_resources(512, tokens=32, kv_stages=4, splits=8)["probability_stages"], 2)
-        self.assertEqual(decode_resources(4096, tokens=64, kv_stages=2, splits=2)["probability_stages"], 1)
-        with self.assertRaises(ValueError):
-            decode_resources(512, tokens=32, kv_stages=6, splits=1)
-        with self.assertRaises(ValueError):
-            decode_resources(96, tokens=64, kv_stages=2, splits=1)
-        sweep = scenarios("attn", "A3_sweep")
-        self.assertEqual(len(sweep), 12)
-        self.assertEqual({case["S_kv"] for case in sweep}, {512, 2048, 4096})
-        self.assertEqual(scenarios("attn", "A3_sweep_B64_K4096"), [sweep[-1]])
-        with self.assertRaises(ValueError):
-            scenarios("attn", "A3_sweep_B128_K4096")
-
     def test_batch_scenarios_preserve_order(self):
         cases = scenarios("gemm", "G2, G1, G2")
         self.assertEqual([case["id"].split("_")[0] for case in cases], ["G2", "G1"])
         with self.assertRaises(ValueError):
             scenarios("gemm", "G1,all")
-        attention = scenarios("attn", "A1,A1_long,A2")
-        self.assertEqual([case["S_q"] for case in attention], [1024, 4096, 4096])
+        attention = scenarios("attn", "A4,A3_fp8,A3_long")
+        self.assertEqual([case["S_kv"] for case in attention], [16384, 512, 4096])
         self.assertEqual(scenarios("attn", "A4")[0]["S_kv"], 16384)
 
     def test_short_sample_slot_count(self):
@@ -89,13 +74,9 @@ class ExperimentPolicyTest(unittest.TestCase):
         self.assertEqual(cli.parse_args(["bench", "--op", "gemm", "--timing", "single"]).timing, "single")
         self.assertEqual(cli.parse_args(["bench", "--op", "attn", "--timing", "graph"]).timing, "graph")
 
-    def test_a3_version_alias_preserves_persisted_id(self):
-        bare = scenarios("attn", "A3")[0]
-        self.assertEqual(scenarios("attn", "A3_v2"), [bare])
-        self.assertEqual(scenarios("attn", bare["id"]), [bare])
-        self.assertEqual(bare["measurement_revision"], 2)
-        self.assertEqual(scenarios("attn", "A3_sweep")[0]["measurement_revision"], 2)
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_fp8_selectors(self):
+        selectors = ["A4", "A4_long", "A3_fp8", "A3_long", "A3_layer_fp8"]
+        self.assertEqual(scenarios("attn", "all"), scenarios("attn", ",".join(selectors)))
+        for key in ["A3", "A3_v2", "A3_sweep"]:
+            with self.assertRaises(ValueError):
+                scenarios("attn", key)

@@ -1,0 +1,101 @@
+{
+  "source": "ncu_metrics.json",
+  "launches": [
+    {
+      "name": "grouped_gemm_v2",
+      "kernel": "kernel_cutlass_kernel_kernelsgemm_blackwellSm100BlockScaledPersistentDenseGemmKernel_object_at__TiledMMA_ThrLayoutVMNK11110000_PermutationMNK____MMAAtom_ThrID10_ShapeMNK12819264_TVLayoutA_0",
+      "duration_ns": 16320.0,
+      "compute_sol": 22.63735864233016,
+      "dram_sol": 44.114836460576235,
+      "l2_hit": 20.130218218540282,
+      "tensor_active": 27.344075662726507,
+      "occupancy": 10.73442725484522,
+      "top_stalls": [
+        {
+          "name": "long_scoreboard",
+          "value": 78.51776421341052
+        },
+        {
+          "name": "wait",
+          "value": 6.6908248463071445
+        },
+        {
+          "name": "barrier",
+          "value": 2.383596849768125
+        },
+        {
+          "name": "short_scoreboard",
+          "value": 1.5268334836657216
+        },
+        {
+          "name": "mio_throttle",
+          "value": 1.1734074528334182
+        }
+      ]
+    },
+    {
+      "name": "grouped_gemm_v2",
+      "kernel": "vectorized_gather_kernel",
+      "duration_ns": 6144.0,
+      "compute_sol": 8.449040076833457,
+      "dram_sol": 9.132149901380672,
+      "l2_hit": 0.5367194658986778,
+      "tensor_active": 0.0,
+      "occupancy": 69.59549419505812,
+      "top_stalls": [
+        {
+          "name": "long_scoreboard",
+          "value": 45.828089162878285
+        },
+        {
+          "name": "mio_throttle",
+          "value": 10.3655130365076
+        },
+        {
+          "name": "not_selected",
+          "value": 5.743777700500181
+        },
+        {
+          "name": "wait",
+          "value": 4.513646675422524
+        },
+        {
+          "name": "short_scoreboard",
+          "value": 4.343285499115994
+        }
+      ]
+    },
+    {
+      "name": "Grouped v1 custom_op",
+      "kernel": "grouped_kernel",
+      "duration_ns": 40064.0,
+      "compute_sol": 7.310065736539818,
+      "dram_sol": 17.46916358302497,
+      "l2_hit": 16.410469942842862,
+      "tensor_active": 12.142566457774162,
+      "occupancy": 5.986657225303008,
+      "top_stalls": [
+        {
+          "name": "long_scoreboard",
+          "value": 62.95521401628284
+        },
+        {
+          "name": "wait",
+          "value": 11.077954679482387
+        },
+        {
+          "name": "short_scoreboard",
+          "value": 6.57669681076679
+        },
+        {
+          "name": "barrier",
+          "value": 4.8535592974150825
+        },
+        {
+          "name": "lg_throttle",
+          "value": 1.1381932212637667
+        }
+      ]
+    }
+  ]
+}

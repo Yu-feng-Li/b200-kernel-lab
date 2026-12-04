@@ -1,0 +1,319 @@
+{
+  "parser": "NVIDIA ncu_report",
+  "source": "report.ncu-repz",
+  "actions": [
+    {
+      "kernel": "vectorized_elementwise_kernel",
+      "counters": {
+        "duration_ns": 3840.0,
+        "read_bytes": 5120.0,
+        "write_bytes": 0.0,
+        "compute_sol": 0.04096546830479772,
+        "memory_sol": 2.9726027397260277,
+        "dram_sol": 0.017711654268508677,
+        "l2_hit": 38.75802997858672,
+        "l2_tex_read_sectors": 0.0,
+        "l2_tex_read_hits": 0.0,
+        "l2_read_sectors": 1516.0,
+        "l2_write_sectors": 882.0,
+        "registers_per_thread": 16,
+        "shared_bytes_per_cta": 1024,
+        "threads_per_cta": 128,
+        "cta_count": 8,
+        "waves_per_sm": 0.0033783783783783786,
+        "occupancy": 6.2566645340157825,
+        "tensor_active": 0.0,
+        "xu_pipe_active": 0.0,
+        "sm_active": 0.85753161107677,
+        "shared_wavefronts": 0,
+        "shared_wavefronts_excessive": 0,
+        "register_spill_loads": 0,
+        "register_spill_stores": 0,
+        "dram_gbps": 1.3333333333333333
+      },
+      "stalls": [
+        {
+          "name": "short_scoreboard",
+          "value": 12.24400871459695
+        },
+        {
+          "name": "wait",
+          "value": 6.623093681917211
+        },
+        {
+          "name": "barrier",
+          "value": 0.0
+        },
+        {
+          "name": "lg_throttle",
+          "value": 0.0
+        },
+        {
+          "name": "long_scoreboard",
+          "value": 0.0
+        },
+        {
+          "name": "math_pipe_throttle",
+          "value": 0.0
+        },
+        {
+          "name": "mio_throttle",
+          "value": 0.0
+        },
+        {
+          "name": "not_selected",
+          "value": 0.0
+        }
+      ],
+      "peaks": {
+        "dram__bytes.sum.peak_sustained_elapsed.per_second": 7528000000000.0,
+        "sm__ops_path_tensor_src_fp4_dst_fp32.sum.peak_sustained_elapsed.per_second": 1.8664174933333332e+16,
+        "derived__sm__ops_path_tensor_src_fp4_dst_fp32.sum.peak_sustained_elapsed.per_second": null
+      },
+      "long_scoreboard_sites": [],
+      "nvtx": []
+    },
+    {
+      "kernel": "fmhaSm100fKernel_QkvE4m3OBfloat16H512PagedKvDenseDynamicTokenSparseP1MultiCtasKvGmemSepVarSeqQ64Kv128StaticKeepsAbForGen",
+      "counters": {
+        "duration_ns": 41792.0,
+        "read_bytes": 137459456.0,
+        "write_bytes": 3749888.0,
+        "compute_sol": 45.182054766987385,
+        "memory_sol": 44.071508469159475,
+        "dram_sol": 44.071508469159475,
+        "l2_hit": 41.046373580328016,
+        "l2_tex_read_sectors": 8573264.0,
+        "l2_tex_read_hits": 4258998.0,
+        "l2_read_sectors": 10761456.0,
+        "l2_write_sectors": 800548.0,
+        "registers_per_thread": 128,
+        "shared_bytes_per_cta": 204320,
+        "threads_per_cta": 512,
+        "cta_count": 128,
+        "waves_per_sm": 0.8648648648648649,
+        "occupancy": 20.05370993241456,
+        "tensor_active": 51.26851656730699,
+        "xu_pipe_active": 13.493032436415268,
+        "sm_active": 76.40924234941096,
+        "shared_wavefronts": 281088,
+        "shared_wavefronts_excessive": 0,
+        "register_spill_loads": 0,
+        "register_spill_stores": 0,
+        "dram_gbps": 3378.8606431852986
+      },
+      "stalls": [
+        {
+          "name": "long_scoreboard",
+          "value": 50.12438126017448
+        },
+        {
+          "name": "wait",
+          "value": 13.762461739800674
+        },
+        {
+          "name": "short_scoreboard",
+          "value": 10.256637040150505
+        },
+        {
+          "name": "not_selected",
+          "value": 2.785135390147286
+        },
+        {
+          "name": "mio_throttle",
+          "value": 0.8020970783882044
+        },
+        {
+          "name": "math_pipe_throttle",
+          "value": 0.6994002439309799
+        },
+        {
+          "name": "barrier",
+          "value": 0.5210990482976842
+        },
+        {
+          "name": "lg_throttle",
+          "value": 0.0
+        }
+      ],
+      "peaks": {
+        "dram__bytes.sum.peak_sustained_elapsed.per_second": 7666768759571.21,
+        "sm__ops_path_tensor_src_fp4_dst_fp32.sum.peak_sustained_elapsed.per_second": 1.6789974444104136e+16,
+        "derived__sm__ops_path_tensor_src_fp4_dst_fp32.sum.peak_sustained_elapsed.per_second": null
+      },
+      "long_scoreboard_sites": [
+        {
+          "pc": "0x2b9c9d757730",
+          "samples": 256,
+          "instruction": "@P0   BRA 0x2b9c9d757760",
+          "file": null,
+          "line": null
+        },
+        {
+          "pc": "0x2b9c9d759c50",
+          "samples": 215,
+          "instruction": "@P0   BRA 0x2b9c9d759c80",
+          "file": null,
+          "line": null
+        },
+        {
+          "pc": "0x2b9c9d759da0",
+          "samples": 106,
+          "instruction": "@P1   BRA 0x2b9c9d759dd0",
+          "file": null,
+          "line": null
+        },
+        {
+          "pc": "0x2b9c9d74afe0",
+          "samples": 97,
+          "instruction": "@P0   BRA 0x2b9c9d74b010",
+          "file": null,
+          "line": null
+        },
+        {
+          "pc": "0x2b9c9d75b060",
+          "samples": 43,
+          "instruction": "      LDTM.16dp32bit_t0_t15.x8 R20, tmem[UR4+0x100108]",
+          "file": null,
+          "line": null
+        },
+        {
+          "pc": "0x2b9c9d75acc0",
+          "samples": 38,
+          "instruction": "      LDTM.16dp32bit_t0_t15.x8 R20, tmem[UR7+0x108]",
+          "file": null,
+          "line": null
+        },
+        {
+          "pc": "0x2b9c9d752920",
+          "samples": 37,
+          "instruction": "@!P1  BRA 0x2b9c9d75ea30",
+          "file": null,
+          "line": null
+        },
+        {
+          "pc": "0x2b9c9d75a920",
+          "samples": 36,
+          "instruction": "@P1   BRA 0x2b9c9d75a950",
+          "file": null,
+          "line": null
+        }
+      ],
+      "nvtx": []
+    },
+    {
+      "kernel": "fmhaReductionKernel",
+      "counters": {
+        "duration_ns": 8672.0,
+        "read_bytes": 8465664.0,
+        "write_bytes": 0.0,
+        "compute_sol": 30.33951601509678,
+        "memory_sol": 12.755149271002084,
+        "dram_sol": 12.755149271002084,
+        "l2_hit": 0.8033106909586547,
+        "l2_tex_read_sectors": 265996.0,
+        "l2_tex_read_hits": 1790.0,
+        "l2_read_sectors": 402080.0,
+        "l2_write_sectors": 196947.0,
+        "registers_per_thread": 58,
+        "shared_bytes_per_cta": 1024,
+        "threads_per_cta": 512,
+        "cta_count": 256,
+        "waves_per_sm": 0.8648648648648649,
+        "occupancy": 37.72991341897951,
+        "tensor_active": 0.0,
+        "xu_pipe_active": 22.974748400875875,
+        "sm_active": 56.132762831251135,
+        "shared_wavefronts": 0,
+        "shared_wavefronts_excessive": 0,
+        "register_spill_loads": 0,
+        "register_spill_stores": 0,
+        "dram_gbps": 976.2066420664206
+      },
+      "stalls": [
+        {
+          "name": "long_scoreboard",
+          "value": 28.310419674578196
+        },
+        {
+          "name": "not_selected",
+          "value": 19.994411202917746
+        },
+        {
+          "name": "math_pipe_throttle",
+          "value": 12.124946480125464
+        },
+        {
+          "name": "wait",
+          "value": 11.063847679255154
+        },
+        {
+          "name": "short_scoreboard",
+          "value": 4.0524109496220335
+        },
+        {
+          "name": "mio_throttle",
+          "value": 3.4042129084322226
+        },
+        {
+          "name": "barrier",
+          "value": 0.0
+        },
+        {
+          "name": "lg_throttle",
+          "value": 0.0
+        }
+      ],
+      "peaks": {
+        "dram__bytes.sum.peak_sustained_elapsed.per_second": 7653431734317.344,
+        "sm__ops_path_tensor_src_fp4_dst_fp32.sum.peak_sustained_elapsed.per_second": 1.87218184501845e+16,
+        "derived__sm__ops_path_tensor_src_fp4_dst_fp32.sum.peak_sustained_elapsed.per_second": null
+      },
+      "long_scoreboard_sites": [
+        {
+          "pc": "0x2b9c9d761990",
+          "samples": 37,
+          "instruction": "      SHF.L.U32 R38, R12, 0x10, RZ",
+          "file": null,
+          "line": null
+        },
+        {
+          "pc": "0x2b9c9d761880",
+          "samples": 30,
+          "instruction": "      FMNMX.FTZ R45, R38, R11, !PT",
+          "file": null,
+          "line": null
+        },
+        {
+          "pc": "0x2b9c9d760ce0",
+          "samples": 12,
+          "instruction": "      VIADDMNMX R0, R0, UR6, RZ, !PT",
+          "file": null,
+          "line": null
+        },
+        {
+          "pc": "0x2b9c9d761b10",
+          "samples": 11,
+          "instruction": "      FMNMX.FTZ R40, R36, R11, !PT",
+          "file": null,
+          "line": null
+        },
+        {
+          "pc": "0x2b9c9d7610c0",
+          "samples": 10,
+          "instruction": "      VIADD R0, R0, 0x7f",
+          "file": null,
+          "line": null
+        },
+        {
+          "pc": "0x2b9c9d7618e0",
+          "samples": 1,
+          "instruction": "      FMNMX.FTZ R11, R28, R45, !PT",
+          "file": null,
+          "line": null
+        }
+      ],
+      "nvtx": []
+    }
+  ]
+}

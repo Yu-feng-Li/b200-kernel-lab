@@ -1,7 +1,6 @@
 """Serialization and scenario loading shared by the client and worker."""
 
 import json
-from itertools import product
 from pathlib import Path
 import tomllib
 
@@ -37,19 +36,6 @@ def scenarios(op, selector):
         if any(len(group) != 1 for group in ordered):
             raise ValueError("逗号列表必须使用具体场景编号")
         return list({group[0]["id"]: group[0] for group in ordered}.values())
-    for sweep in config.get("sweep", ()):
-        if selector == sweep["id"] or selector.startswith(sweep["id"] + "_"):
-            base = scenarios(op, sweep["base"])[0]
-            key = sweep["id"]
-            variants = [
-                dict(base, id=f"{key}_B{batch}_K{length}", B=batch, S_kv=length, sweep=key)
-                for batch, length in product(sweep["B"], sweep["S_kv"])
-            ]
-            if selector == key:
-                return variants
-            matches = [case for case in variants if case["id"] == selector]
-            if matches:
-                return matches
     matches = [
         case for case in cases if selector in (case["id"], case.get("selector", case["id"].split("_", 1)[0]))
         or selector in case.get("aliases", ())

@@ -1,0 +1,257 @@
+{
+  "run": "20261203T132943Z_attn_wide64_29a52872",
+  "cta": [
+    0,
+    0,
+    0
+  ],
+  "launch": 0,
+  "iteration_zero_based": 15,
+  "anchor": "warp0.softmax_quantize_p.start",
+  "cycles_ns": [
+    960,
+    960
+  ],
+  "median_cycle_ns": 992,
+  "iterations": 64,
+  "anchor_span_ns": 59584,
+  "head_ns": 2048,
+  "tail_ns": 2080,
+  "cta_span_ns": 63712,
+  "rows": [
+    {
+      "warp": 5,
+      "phase": "wait_kv_slot",
+      "start_ns": -736,
+      "end_ns": 128
+    },
+    {
+      "warp": 2,
+      "phase": "softmax_quantize_p",
+      "start_ns": -320,
+      "end_ns": 416
+    },
+    {
+      "warp": 3,
+      "phase": "softmax_quantize_p",
+      "start_ns": -320,
+      "end_ns": 416
+    },
+    {
+      "warp": 4,
+      "phase": "wait_inputs",
+      "start_ns": 0,
+      "end_ns": 96
+    },
+    {
+      "warp": 0,
+      "phase": "softmax_quantize_p",
+      "start_ns": 0,
+      "end_ns": 416
+    },
+    {
+      "warp": 1,
+      "phase": "softmax_quantize_p",
+      "start_ns": 0,
+      "end_ns": 416
+    },
+    {
+      "warp": 4,
+      "phase": "qk_mma",
+      "start_ns": 96,
+      "end_ns": 416
+    },
+    {
+      "warp": 5,
+      "phase": "tma_issue_latent",
+      "start_ns": 160,
+      "end_ns": 192
+    },
+    {
+      "warp": 5,
+      "phase": "wait_kv_slot",
+      "start_ns": 192,
+      "end_ns": 1088
+    },
+    {
+      "warp": 0,
+      "phase": "wait_pv",
+      "start_ns": 448,
+      "end_ns": 480
+    },
+    {
+      "warp": 1,
+      "phase": "wait_pv",
+      "start_ns": 448,
+      "end_ns": 480
+    },
+    {
+      "warp": 2,
+      "phase": "wait_qk",
+      "start_ns": 480,
+      "end_ns": 608
+    },
+    {
+      "warp": 3,
+      "phase": "wait_qk",
+      "start_ns": 480,
+      "end_ns": 608
+    },
+    {
+      "warp": 0,
+      "phase": "correct_o",
+      "start_ns": 480,
+      "end_ns": 800
+    },
+    {
+      "warp": 1,
+      "phase": "correct_o",
+      "start_ns": 480,
+      "end_ns": 800
+    },
+    {
+      "warp": 4,
+      "phase": "wait_probability",
+      "start_ns": 512,
+      "end_ns": 864
+    },
+    {
+      "warp": 2,
+      "phase": "softmax_quantize_p",
+      "start_ns": 640,
+      "end_ns": 1344
+    },
+    {
+      "warp": 3,
+      "phase": "softmax_quantize_p",
+      "start_ns": 640,
+      "end_ns": 1344
+    },
+    {
+      "warp": 4,
+      "phase": "pv_mma",
+      "start_ns": 864,
+      "end_ns": 896
+    },
+    {
+      "warp": 0,
+      "phase": "wait_qk",
+      "start_ns": 896,
+      "end_ns": 928
+    },
+    {
+      "warp": 1,
+      "phase": "wait_qk",
+      "start_ns": 896,
+      "end_ns": 928
+    },
+    {
+      "warp": 4,
+      "phase": "wait_inputs",
+      "start_ns": 960,
+      "end_ns": 1088
+    },
+    {
+      "warp": 0,
+      "phase": "softmax_quantize_p",
+      "start_ns": 960,
+      "end_ns": 1376
+    },
+    {
+      "warp": 1,
+      "phase": "softmax_quantize_p",
+      "start_ns": 960,
+      "end_ns": 1376
+    },
+    {
+      "warp": 5,
+      "phase": "tma_issue_latent",
+      "start_ns": 1088,
+      "end_ns": 1152
+    },
+    {
+      "warp": 4,
+      "phase": "qk_mma",
+      "start_ns": 1088,
+      "end_ns": 1408
+    },
+    {
+      "warp": 5,
+      "phase": "wait_kv_slot",
+      "start_ns": 1152,
+      "end_ns": 2048
+    },
+    {
+      "warp": 0,
+      "phase": "wait_pv",
+      "start_ns": 1408,
+      "end_ns": 1440
+    },
+    {
+      "warp": 1,
+      "phase": "wait_pv",
+      "start_ns": 1408,
+      "end_ns": 1440
+    },
+    {
+      "warp": 2,
+      "phase": "wait_qk",
+      "start_ns": 1440,
+      "end_ns": 1600
+    },
+    {
+      "warp": 3,
+      "phase": "wait_qk",
+      "start_ns": 1440,
+      "end_ns": 1600
+    },
+    {
+      "warp": 0,
+      "phase": "correct_o",
+      "start_ns": 1440,
+      "end_ns": 1760
+    },
+    {
+      "warp": 1,
+      "phase": "correct_o",
+      "start_ns": 1440,
+      "end_ns": 1760
+    },
+    {
+      "warp": 4,
+      "phase": "wait_probability",
+      "start_ns": 1504,
+      "end_ns": 1824
+    },
+    {
+      "warp": 2,
+      "phase": "softmax_quantize_p",
+      "start_ns": 1600,
+      "end_ns": 2304
+    },
+    {
+      "warp": 3,
+      "phase": "softmax_quantize_p",
+      "start_ns": 1600,
+      "end_ns": 2304
+    },
+    {
+      "warp": 4,
+      "phase": "pv_mma",
+      "start_ns": 1824,
+      "end_ns": 1856
+    },
+    {
+      "warp": 0,
+      "phase": "wait_qk",
+      "start_ns": 1856,
+      "end_ns": 1888
+    },
+    {
+      "warp": 1,
+      "phase": "wait_qk",
+      "start_ns": 1856,
+      "end_ns": 1888
+    }
+  ]
+}

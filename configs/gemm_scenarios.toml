@@ -101,15 +101,6 @@ accumulator = "fp32"
 output = "bf16"
 
 [[scenario]]
-id = "P8_narrow_tile_probe"
-M = 8
-N = 3072
-K = 1536
-dtype = "nvfp4"
-accumulator = "fp32"
-output = "bf16"
-
-[[scenario]]
 id = "H4_decode_holdout"
 M = 4
 N = 6144

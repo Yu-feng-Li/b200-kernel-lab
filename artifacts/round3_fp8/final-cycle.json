@@ -1,0 +1,491 @@
+{
+  "run": "20261203T233538Z_attn_mla_fp8_1922a71a",
+  "cta": [
+    0,
+    0,
+    0
+  ],
+  "launch": 0,
+  "iteration_zero_based": 15,
+  "anchor": "warp0.softmax_quantize_p.start",
+  "cycles_ns": [
+    896,
+    960
+  ],
+  "median_cycle_ns": 896,
+  "iterations": 32,
+  "anchor_span_ns": 27616,
+  "head_ns": 3008,
+  "tail_ns": 5824,
+  "cta_span_ns": 36448,
+  "rows": [
+    {
+      "warp": 5,
+      "phase": "correct_o",
+      "start_ns": -352,
+      "end_ns": 32
+    },
+    {
+      "warp": 10,
+      "phase": "correct_o",
+      "start_ns": -352,
+      "end_ns": 32
+    },
+    {
+      "warp": 11,
+      "phase": "correct_o",
+      "start_ns": -320,
+      "end_ns": 32
+    },
+    {
+      "warp": 6,
+      "phase": "correct_o",
+      "start_ns": -320,
+      "end_ns": 64
+    },
+    {
+      "warp": 8,
+      "phase": "correct_o",
+      "start_ns": -320,
+      "end_ns": 64
+    },
+    {
+      "warp": 4,
+      "phase": "correct_o",
+      "start_ns": -320,
+      "end_ns": 96
+    },
+    {
+      "warp": 9,
+      "phase": "correct_o",
+      "start_ns": -320,
+      "end_ns": 96
+    },
+    {
+      "warp": 7,
+      "phase": "correct_o",
+      "start_ns": -288,
+      "end_ns": 96
+    },
+    {
+      "warp": 13,
+      "phase": "wait_kv_slot",
+      "start_ns": -256,
+      "end_ns": 544
+    },
+    {
+      "warp": 12,
+      "phase": "wait_probability",
+      "start_ns": -32,
+      "end_ns": 160
+    },
+    {
+      "warp": 3,
+      "phase": "softmax_quantize_p",
+      "start_ns": 0,
+      "end_ns": 576
+    },
+    {
+      "warp": 0,
+      "phase": "softmax_quantize_p",
+      "start_ns": 0,
+      "end_ns": 608
+    },
+    {
+      "warp": 2,
+      "phase": "softmax_quantize_p",
+      "start_ns": 0,
+      "end_ns": 608
+    },
+    {
+      "warp": 1,
+      "phase": "softmax_quantize_p",
+      "start_ns": 32,
+      "end_ns": 608
+    },
+    {
+      "warp": 5,
+      "phase": "wait_factor",
+      "start_ns": 128,
+      "end_ns": 256
+    },
+    {
+      "warp": 10,
+      "phase": "wait_factor",
+      "start_ns": 128,
+      "end_ns": 256
+    },
+    {
+      "warp": 11,
+      "phase": "wait_factor",
+      "start_ns": 128,
+      "end_ns": 256
+    },
+    {
+      "warp": 6,
+      "phase": "wait_factor",
+      "start_ns": 160,
+      "end_ns": 256
+    },
+    {
+      "warp": 7,
+      "phase": "wait_factor",
+      "start_ns": 160,
+      "end_ns": 256
+    },
+    {
+      "warp": 12,
+      "phase": "pv_mma",
+      "start_ns": 192,
+      "end_ns": 224
+    },
+    {
+      "warp": 4,
+      "phase": "wait_factor",
+      "start_ns": 192,
+      "end_ns": 256
+    },
+    {
+      "warp": 8,
+      "phase": "wait_factor",
+      "start_ns": 192,
+      "end_ns": 256
+    },
+    {
+      "warp": 9,
+      "phase": "wait_factor",
+      "start_ns": 192,
+      "end_ns": 256
+    },
+    {
+      "warp": 10,
+      "phase": "wait_pv",
+      "start_ns": 288,
+      "end_ns": 544
+    },
+    {
+      "warp": 4,
+      "phase": "wait_pv",
+      "start_ns": 320,
+      "end_ns": 544
+    },
+    {
+      "warp": 5,
+      "phase": "wait_pv",
+      "start_ns": 320,
+      "end_ns": 544
+    },
+    {
+      "warp": 6,
+      "phase": "wait_pv",
+      "start_ns": 320,
+      "end_ns": 544
+    },
+    {
+      "warp": 8,
+      "phase": "wait_pv",
+      "start_ns": 320,
+      "end_ns": 544
+    },
+    {
+      "warp": 9,
+      "phase": "wait_pv",
+      "start_ns": 320,
+      "end_ns": 576
+    },
+    {
+      "warp": 12,
+      "phase": "wait_inputs",
+      "start_ns": 352,
+      "end_ns": 480
+    },
+    {
+      "warp": 11,
+      "phase": "wait_factor",
+      "start_ns": 352,
+      "end_ns": 1152
+    },
+    {
+      "warp": 7,
+      "phase": "wait_factor",
+      "start_ns": 352,
+      "end_ns": 1184
+    },
+    {
+      "warp": 12,
+      "phase": "qk_mma",
+      "start_ns": 480,
+      "end_ns": 768
+    },
+    {
+      "warp": 13,
+      "phase": "tma_issue_latent",
+      "start_ns": 576,
+      "end_ns": 608
+    },
+    {
+      "warp": 5,
+      "phase": "correct_o",
+      "start_ns": 576,
+      "end_ns": 928
+    },
+    {
+      "warp": 10,
+      "phase": "correct_o",
+      "start_ns": 576,
+      "end_ns": 928
+    },
+    {
+      "warp": 8,
+      "phase": "correct_o",
+      "start_ns": 576,
+      "end_ns": 960
+    },
+    {
+      "warp": 6,
+      "phase": "correct_o",
+      "start_ns": 576,
+      "end_ns": 992
+    },
+    {
+      "warp": 3,
+      "phase": "wait_qk",
+      "start_ns": 608,
+      "end_ns": 896
+    },
+    {
+      "warp": 9,
+      "phase": "correct_o",
+      "start_ns": 608,
+      "end_ns": 992
+    },
+    {
+      "warp": 4,
+      "phase": "correct_o",
+      "start_ns": 608,
+      "end_ns": 1024
+    },
+    {
+      "warp": 0,
+      "phase": "wait_qk",
+      "start_ns": 640,
+      "end_ns": 896
+    },
+    {
+      "warp": 1,
+      "phase": "wait_qk",
+      "start_ns": 640,
+      "end_ns": 896
+    },
+    {
+      "warp": 2,
+      "phase": "wait_qk",
+      "start_ns": 640,
+      "end_ns": 928
+    },
+    {
+      "warp": 13,
+      "phase": "wait_kv_slot",
+      "start_ns": 640,
+      "end_ns": 1472
+    },
+    {
+      "warp": 12,
+      "phase": "wait_probability",
+      "start_ns": 864,
+      "end_ns": 1056
+    },
+    {
+      "warp": 3,
+      "phase": "softmax_quantize_p",
+      "start_ns": 896,
+      "end_ns": 1472
+    },
+    {
+      "warp": 0,
+      "phase": "softmax_quantize_p",
+      "start_ns": 896,
+      "end_ns": 1504
+    },
+    {
+      "warp": 1,
+      "phase": "softmax_quantize_p",
+      "start_ns": 928,
+      "end_ns": 1504
+    },
+    {
+      "warp": 2,
+      "phase": "softmax_quantize_p",
+      "start_ns": 928,
+      "end_ns": 1504
+    },
+    {
+      "warp": 10,
+      "phase": "wait_factor",
+      "start_ns": 1024,
+      "end_ns": 1152
+    },
+    {
+      "warp": 5,
+      "phase": "wait_factor",
+      "start_ns": 1056,
+      "end_ns": 1152
+    },
+    {
+      "warp": 8,
+      "phase": "wait_factor",
+      "start_ns": 1056,
+      "end_ns": 1152
+    },
+    {
+      "warp": 12,
+      "phase": "pv_mma",
+      "start_ns": 1088,
+      "end_ns": 1120
+    },
+    {
+      "warp": 6,
+      "phase": "wait_factor",
+      "start_ns": 1088,
+      "end_ns": 1152
+    },
+    {
+      "warp": 9,
+      "phase": "wait_factor",
+      "start_ns": 1088,
+      "end_ns": 1184
+    },
+    {
+      "warp": 4,
+      "phase": "wait_factor",
+      "start_ns": 1088,
+      "end_ns": 1248
+    },
+    {
+      "warp": 8,
+      "phase": "wait_pv",
+      "start_ns": 1248,
+      "end_ns": 1472
+    },
+    {
+      "warp": 12,
+      "phase": "wait_inputs",
+      "start_ns": 1280,
+      "end_ns": 1376
+    },
+    {
+      "warp": 4,
+      "phase": "wait_pv",
+      "start_ns": 1280,
+      "end_ns": 1472
+    },
+    {
+      "warp": 7,
+      "phase": "wait_pv",
+      "start_ns": 1280,
+      "end_ns": 1472
+    },
+    {
+      "warp": 11,
+      "phase": "wait_pv",
+      "start_ns": 1280,
+      "end_ns": 1472
+    },
+    {
+      "warp": 10,
+      "phase": "wait_factor",
+      "start_ns": 1312,
+      "end_ns": 2080
+    },
+    {
+      "warp": 5,
+      "phase": "wait_factor",
+      "start_ns": 1376,
+      "end_ns": 2080
+    },
+    {
+      "warp": 6,
+      "phase": "wait_factor",
+      "start_ns": 1376,
+      "end_ns": 2080
+    },
+    {
+      "warp": 9,
+      "phase": "wait_factor",
+      "start_ns": 1376,
+      "end_ns": 2080
+    },
+    {
+      "warp": 12,
+      "phase": "qk_mma",
+      "start_ns": 1408,
+      "end_ns": 1696
+    },
+    {
+      "warp": 13,
+      "phase": "tma_issue_latent",
+      "start_ns": 1472,
+      "end_ns": 1504
+    },
+    {
+      "warp": 8,
+      "phase": "correct_o",
+      "start_ns": 1472,
+      "end_ns": 1824
+    },
+    {
+      "warp": 11,
+      "phase": "correct_o",
+      "start_ns": 1472,
+      "end_ns": 1824
+    },
+    {
+      "warp": 7,
+      "phase": "correct_o",
+      "start_ns": 1472,
+      "end_ns": 1888
+    },
+    {
+      "warp": 4,
+      "phase": "correct_o",
+      "start_ns": 1504,
+      "end_ns": 1888
+    },
+    {
+      "warp": 1,
+      "phase": "wait_qk",
+      "start_ns": 1536,
+      "end_ns": 1824
+    },
+    {
+      "warp": 2,
+      "phase": "wait_qk",
+      "start_ns": 1536,
+      "end_ns": 1824
+    },
+    {
+      "warp": 3,
+      "phase": "wait_qk",
+      "start_ns": 1536,
+      "end_ns": 1824
+    },
+    {
+      "warp": 0,
+      "phase": "wait_qk",
+      "start_ns": 1568,
+      "end_ns": 1824
+    },
+    {
+      "warp": 13,
+      "phase": "wait_kv_slot",
+      "start_ns": 1568,
+      "end_ns": 2336
+    },
+    {
+      "warp": 12,
+      "phase": "wait_probability",
+      "start_ns": 1792,
+      "end_ns": 1952
+    }
+  ]
+}

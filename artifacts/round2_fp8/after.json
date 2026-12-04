@@ -1,0 +1,305 @@
+{
+  "run": "20261203T134150Z_attn_mla_fp8_65da0c59",
+  "cta": [
+    0,
+    0,
+    0
+  ],
+  "launch": 0,
+  "iteration_zero_based": 15,
+  "anchor": "warp0.softmax_quantize_p.start",
+  "cycles_ns": [
+    896,
+    1056
+  ],
+  "median_cycle_ns": 928,
+  "iterations": 64,
+  "anchor_span_ns": 57600,
+  "head_ns": 1920,
+  "tail_ns": 2144,
+  "cta_span_ns": 61664,
+  "rows": [
+    {
+      "warp": 7,
+      "phase": "wait_kv_slot",
+      "start_ns": -480,
+      "end_ns": 352
+    },
+    {
+      "warp": 4,
+      "phase": "correct_o",
+      "start_ns": -352,
+      "end_ns": 32
+    },
+    {
+      "warp": 5,
+      "phase": "correct_o",
+      "start_ns": -352,
+      "end_ns": 32
+    },
+    {
+      "warp": 6,
+      "phase": "wait_probability",
+      "start_ns": -128,
+      "end_ns": 96
+    },
+    {
+      "warp": 2,
+      "phase": "softmax_quantize_p",
+      "start_ns": 0,
+      "end_ns": 640
+    },
+    {
+      "warp": 3,
+      "phase": "softmax_quantize_p",
+      "start_ns": 0,
+      "end_ns": 640
+    },
+    {
+      "warp": 1,
+      "phase": "softmax_quantize_p",
+      "start_ns": 0,
+      "end_ns": 672
+    },
+    {
+      "warp": 0,
+      "phase": "softmax_quantize_p",
+      "start_ns": 0,
+      "end_ns": 704
+    },
+    {
+      "warp": 6,
+      "phase": "pv_mma",
+      "start_ns": 96,
+      "end_ns": 128
+    },
+    {
+      "warp": 4,
+      "phase": "wait_factor",
+      "start_ns": 96,
+      "end_ns": 480
+    },
+    {
+      "warp": 5,
+      "phase": "wait_factor",
+      "start_ns": 96,
+      "end_ns": 480
+    },
+    {
+      "warp": 6,
+      "phase": "wait_inputs",
+      "start_ns": 192,
+      "end_ns": 288
+    },
+    {
+      "warp": 6,
+      "phase": "qk_mma",
+      "start_ns": 288,
+      "end_ns": 640
+    },
+    {
+      "warp": 7,
+      "phase": "tma_issue_latent",
+      "start_ns": 352,
+      "end_ns": 384
+    },
+    {
+      "warp": 7,
+      "phase": "wait_kv_slot",
+      "start_ns": 416,
+      "end_ns": 1248
+    },
+    {
+      "warp": 4,
+      "phase": "wait_pv",
+      "start_ns": 512,
+      "end_ns": 544
+    },
+    {
+      "warp": 5,
+      "phase": "wait_pv",
+      "start_ns": 512,
+      "end_ns": 544
+    },
+    {
+      "warp": 4,
+      "phase": "correct_o",
+      "start_ns": 576,
+      "end_ns": 960
+    },
+    {
+      "warp": 5,
+      "phase": "correct_o",
+      "start_ns": 576,
+      "end_ns": 960
+    },
+    {
+      "warp": 2,
+      "phase": "wait_qk",
+      "start_ns": 672,
+      "end_ns": 864
+    },
+    {
+      "warp": 3,
+      "phase": "wait_qk",
+      "start_ns": 672,
+      "end_ns": 864
+    },
+    {
+      "warp": 0,
+      "phase": "wait_qk",
+      "start_ns": 736,
+      "end_ns": 864
+    },
+    {
+      "warp": 1,
+      "phase": "wait_qk",
+      "start_ns": 736,
+      "end_ns": 864
+    },
+    {
+      "warp": 6,
+      "phase": "wait_probability",
+      "start_ns": 736,
+      "end_ns": 1024
+    },
+    {
+      "warp": 2,
+      "phase": "softmax_quantize_p",
+      "start_ns": 864,
+      "end_ns": 1568
+    },
+    {
+      "warp": 3,
+      "phase": "softmax_quantize_p",
+      "start_ns": 864,
+      "end_ns": 1568
+    },
+    {
+      "warp": 0,
+      "phase": "softmax_quantize_p",
+      "start_ns": 896,
+      "end_ns": 1600
+    },
+    {
+      "warp": 1,
+      "phase": "softmax_quantize_p",
+      "start_ns": 896,
+      "end_ns": 1600
+    },
+    {
+      "warp": 6,
+      "phase": "pv_mma",
+      "start_ns": 1024,
+      "end_ns": 1056
+    },
+    {
+      "warp": 4,
+      "phase": "wait_factor",
+      "start_ns": 1024,
+      "end_ns": 1376
+    },
+    {
+      "warp": 5,
+      "phase": "wait_factor",
+      "start_ns": 1024,
+      "end_ns": 1376
+    },
+    {
+      "warp": 6,
+      "phase": "wait_inputs",
+      "start_ns": 1120,
+      "end_ns": 1376
+    },
+    {
+      "warp": 7,
+      "phase": "tma_issue_latent",
+      "start_ns": 1280,
+      "end_ns": 1312
+    },
+    {
+      "warp": 7,
+      "phase": "wait_kv_slot",
+      "start_ns": 1344,
+      "end_ns": 2176
+    },
+    {
+      "warp": 6,
+      "phase": "qk_mma",
+      "start_ns": 1376,
+      "end_ns": 1760
+    },
+    {
+      "warp": 4,
+      "phase": "wait_pv",
+      "start_ns": 1408,
+      "end_ns": 1472
+    },
+    {
+      "warp": 5,
+      "phase": "wait_pv",
+      "start_ns": 1408,
+      "end_ns": 1472
+    },
+    {
+      "warp": 4,
+      "phase": "correct_o",
+      "start_ns": 1472,
+      "end_ns": 1856
+    },
+    {
+      "warp": 5,
+      "phase": "correct_o",
+      "start_ns": 1472,
+      "end_ns": 1856
+    },
+    {
+      "warp": 2,
+      "phase": "wait_qk",
+      "start_ns": 1600,
+      "end_ns": 1952
+    },
+    {
+      "warp": 3,
+      "phase": "wait_qk",
+      "start_ns": 1600,
+      "end_ns": 1952
+    },
+    {
+      "warp": 0,
+      "phase": "wait_qk",
+      "start_ns": 1632,
+      "end_ns": 1952
+    },
+    {
+      "warp": 1,
+      "phase": "wait_qk",
+      "start_ns": 1632,
+      "end_ns": 1952
+    },
+    {
+      "warp": 6,
+      "phase": "wait_probability",
+      "start_ns": 1824,
+      "end_ns": 1920
+    },
+    {
+      "warp": 6,
+      "phase": "pv_mma",
+      "start_ns": 1920,
+      "end_ns": 1952
+    },
+    {
+      "warp": 4,
+      "phase": "wait_factor",
+      "start_ns": 1920,
+      "end_ns": 2272
+    },
+    {
+      "warp": 5,
+      "phase": "wait_factor",
+      "start_ns": 1920,
+      "end_ns": 2272
+    }
+  ]
+}

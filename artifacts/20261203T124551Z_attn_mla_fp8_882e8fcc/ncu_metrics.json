@@ -1,0 +1,142 @@
+{
+  "parser": "NVIDIA ncu_report",
+  "source": "report.ncu-rep",
+  "actions": [
+    {
+      "kernel": "kernel_cutlass_decode_TiledMMA_ThrLayoutVMNK11110000_PermutationMNK____MMAAtom_ThrID10_ShapeMNK1286432_TVLayoutA1128321281128_TVLayoutB1643264164_TVLayoutC1128641281128_TiledMMA_ThrLayout_0",
+      "counters": {
+        "duration_ns": 71360.0,
+        "read_bytes": 138451456.0,
+        "write_bytes": 4390144.0,
+        "compute_sol": 48.92949142440898,
+        "memory_sol": 26.101895512892483,
+        "dram_sol": 26.101895512892483,
+        "l2_hit": 13.645922217182955,
+        "l2_tex_read_sectors": 4361256.0,
+        "l2_tex_read_hits": 6892.0,
+        "l2_read_sectors": 6532524.0,
+        "l2_write_sectors": 1294824.0,
+        "registers_per_thread": 64,
+        "shared_bytes_per_cta": 182912,
+        "threads_per_cta": 192,
+        "cta_count": 128,
+        "waves_per_sm": 0.8648648648648649,
+        "occupancy": 9.329016197796069,
+        "tensor_active": 43.893956649783846,
+        "xu_pipe_active": 15.09211969769993,
+        "sm_active": 79.09690307485155,
+        "shared_wavefronts": 330240,
+        "shared_wavefronts_excessive": 0,
+        "register_spill_loads": 46080,
+        "register_spill_stores": 2048,
+        "dram_gbps": 2001.7040358744396
+      },
+      "stalls": [
+        {
+          "name": "long_scoreboard",
+          "value": 48.0974484373153
+        },
+        {
+          "name": "wait",
+          "value": 18.642602615958744
+        },
+        {
+          "name": "short_scoreboard",
+          "value": 8.684869397051653
+        },
+        {
+          "name": "mio_throttle",
+          "value": 3.7501575619024776
+        },
+        {
+          "name": "barrier",
+          "value": 3.2904857392569284
+        },
+        {
+          "name": "not_selected",
+          "value": 0.7361359946689698
+        },
+        {
+          "name": "math_pipe_throttle",
+          "value": 0.10712512795524147
+        },
+        {
+          "name": "lg_throttle",
+          "value": 0.10169843452765166
+        }
+      ],
+      "peaks": {
+        "dram__bytes.sum.peak_sustained_elapsed.per_second": 7668807174887.892,
+        "sm__ops_path_tensor_src_fp4_dst_fp32.sum.peak_sustained_elapsed.per_second": 1.664225004484305e+16,
+        "derived__sm__ops_path_tensor_src_fp4_dst_fp32.sum.peak_sustained_elapsed.per_second": null
+      },
+      "long_scoreboard_sites": [
+        {
+          "pc": "0x2b124194bd50",
+          "samples": 712,
+          "instruction": "@!P1  BRA 0x2b124194fb30",
+          "file": "/data/20261203T124551Z_attn_mla_fp8_882e8fcc/kernel.py",
+          "line": 269
+        },
+        {
+          "pc": "0x2b124194bae0",
+          "samples": 329,
+          "instruction": "@!P0  BRA 0x2b124194fae0",
+          "file": "/data/20261203T124551Z_attn_mla_fp8_882e8fcc/kernel.py",
+          "line": 259
+        },
+        {
+          "pc": "0x2b124194b660",
+          "samples": 136,
+          "instruction": "@!P0  BRA 0x2b124194fa80",
+          "file": "/data/20261203T124551Z_attn_mla_fp8_882e8fcc/kernel.py",
+          "line": 219
+        },
+        {
+          "pc": "0x2b124194a0c0",
+          "samples": 102,
+          "instruction": "@!P0  BRA 0x2b124194f780",
+          "file": "/data/20261203T124551Z_attn_mla_fp8_882e8fcc/kernel.py",
+          "line": 198
+        },
+        {
+          "pc": "0x2b124194a560",
+          "samples": 101,
+          "instruction": "@!P0  BRA 0x2b124194f840",
+          "file": "/data/20261203T124551Z_attn_mla_fp8_882e8fcc/kernel.py",
+          "line": 198
+        },
+        {
+          "pc": "0x2b124194a310",
+          "samples": 82,
+          "instruction": "@!P0  BRA 0x2b124194f7e0",
+          "file": "/data/20261203T124551Z_attn_mla_fp8_882e8fcc/kernel.py",
+          "line": 198
+        },
+        {
+          "pc": "0x2b1241949e90",
+          "samples": 78,
+          "instruction": "@!P0  BRA 0x2b124194f720",
+          "file": "/data/20261203T124551Z_attn_mla_fp8_882e8fcc/kernel.py",
+          "line": 198
+        },
+        {
+          "pc": "0x2b124194d0e0",
+          "samples": 40,
+          "instruction": "      SYNCS.ARRIVE.TRANS64.A1T0 RZ, [UR73+0x58], RZ",
+          "file": "/data/20261203T124551Z_attn_mla_fp8_882e8fcc/kernel.py",
+          "line": 302
+        }
+      ],
+      "nvtx": [],
+      "roofline": {
+        "intensity": 240.54433980017026,
+        "tflops": 481.49857578475337,
+        "dram_peak_gbps": 7668.807174887892,
+        "tensor_peak_tflops": 16642.25004484305,
+        "work": "逻辑 FLOP，排除填充",
+        "traffic": "NCU 实测 DRAM 读写总字节数"
+      }
+    }
+  ]
+}

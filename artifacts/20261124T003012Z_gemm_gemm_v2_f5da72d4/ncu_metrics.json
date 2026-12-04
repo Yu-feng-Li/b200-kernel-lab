@@ -1,0 +1,76 @@
+{
+  "parser": "NVIDIA ncu_report",
+  "source": "report.ncu-rep",
+  "actions": [
+    {
+      "kernel": "kernel_cutlass_kernel_kernelsgemm_blackwellSm100BlockScaledPersistentDenseGemmKernel_object_at__TiledMMA_ThrLayoutVMNK21111000_PermutationMNK____MMAAtom_ThrID21_ShapeMNK25625664_TVLayoutA_0",
+      "counters": {
+        "duration_ns": 42592.0,
+        "read_bytes": 23695872.0,
+        "write_bytes": 1029888.0,
+        "compute_sol": 57.46539558063717,
+        "memory_sol": 31.072178289582435,
+        "dram_sol": 7.5749376499929415,
+        "l2_hit": 78.06125817070252,
+        "registers_per_thread": 40,
+        "shared_bytes_per_cta": 233472,
+        "threads_per_cta": 192,
+        "cta_count": 132,
+        "occupancy": 8.58846600800361,
+        "tensor_active": 81.95411339970263,
+        "sm_active": null,
+        "dram_gbps": 580.5259203606311
+      },
+      "stalls": [
+        {
+          "name": "long_scoreboard",
+          "value": 71.60855636625607
+        },
+        {
+          "name": "wait",
+          "value": 6.794524692261305
+        },
+        {
+          "name": "barrier",
+          "value": 6.350738237980742
+        },
+        {
+          "name": "mio_throttle",
+          "value": 3.8518597718538246
+        },
+        {
+          "name": "short_scoreboard",
+          "value": 1.7309704311198233
+        },
+        {
+          "name": "not_selected",
+          "value": 0.23897284076917313
+        },
+        {
+          "name": "math_pipe_throttle",
+          "value": 0.12791168810800482
+        },
+        {
+          "name": "lg_throttle",
+          "value": 0.0
+        }
+      ],
+      "peaks": {
+        "dram__bytes.sum.peak_sustained_elapsed.per_second": 7663771600300.526,
+        "sm__ops_path_tensor_src_fp4_dst_fp32.sum.peak_sustained_elapsed.per_second": 1.5973236748309542e+16,
+        "derived__sm__ops_path_tensor_src_fp4_dst_fp32.sum.peak_sustained_elapsed.per_second": null
+      },
+      "long_scoreboard_sites": [],
+      "roofline": {
+        "intensity": 7816.687063208573,
+        "tflops": 4537.789451540195,
+        "dram_peak_gbps": 7663.771600300526,
+        "tensor_peak_tflops": 9000,
+        "work": "逻辑 FLOP，排除填充",
+        "traffic": "NCU 实测 DRAM 读写总字节数",
+        "tensor_peak_source": "B200 Dense FP4 标称峰值",
+        "dense_fp4_peak_pct": 50.41988279489106
+      }
+    }
+  ]
+}

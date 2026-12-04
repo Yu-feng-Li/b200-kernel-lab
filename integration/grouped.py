@@ -2,7 +2,6 @@
 from functools import partial
 
 from integration.custom_ops import bind_grouped
-from integration.grouped_check import build as build_v1
 from integration.test_custom_ops import verify_grouped
 from kernels.gemm.grouped import build as native_grouped
 from lab import save_json
@@ -35,7 +34,6 @@ def build(case, inputs, output_dir, **options):
 
 build.compact_inputs = True
 build.comparisons = (
-    ("Grouped v1 custom_op", build_v1),
     ("Native 128x256 static LPT", partial(build, tile_n=256, clc=False)),
     ("Native 128x256 CLC input order", partial(build, tile_n=256, lpt=False)),
     ("Native 128x192 CLC input order", partial(build, lpt=False)),

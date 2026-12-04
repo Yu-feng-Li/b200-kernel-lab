@@ -1,0 +1,188 @@
+{
+  "parser": "Perfetto Trace Processor",
+  "source": "iket.pftrace",
+  "phases": [
+    {
+      "name": "wait_qk",
+      "count": 3328,
+      "median_ns": 1216.0,
+      "p95_ns": 1824,
+      "max_ns": 2016,
+      "sum_ns": 4546240,
+      "share_pct": 25.83208327651257
+    },
+    {
+      "name": "final_store",
+      "count": 1664,
+      "median_ns": 1920.0,
+      "p95_ns": 2144,
+      "max_ns": 2336,
+      "sum_ns": 3229472,
+      "share_pct": 18.35010682303741
+    },
+    {
+      "name": "wait_acc_ready",
+      "count": 4096,
+      "median_ns": 672.0,
+      "p95_ns": 1024,
+      "max_ns": 1312,
+      "sum_ns": 2880192,
+      "share_pct": 16.365471157779897
+    },
+    {
+      "name": "tma_issue_latent",
+      "count": 3328,
+      "median_ns": 640.0,
+      "p95_ns": 1216,
+      "max_ns": 1504,
+      "sum_ns": 2635968,
+      "share_pct": 14.977771716896223
+    },
+    {
+      "name": "weighted_relu_store",
+      "count": 4096,
+      "median_ns": 256.0,
+      "p95_ns": 448,
+      "max_ns": 704,
+      "sum_ns": 1130432,
+      "share_pct": 6.42320105459339
+    },
+    {
+      "name": "softmax_quantize_p",
+      "count": 3328,
+      "median_ns": 288.0,
+      "p95_ns": 288,
+      "max_ns": 320,
+      "sum_ns": 946144,
+      "share_pct": 5.37606254829765
+    },
+    {
+      "name": "wait_inputs",
+      "count": 1847,
+      "median_ns": 320,
+      "p95_ns": 736,
+      "max_ns": 1024,
+      "sum_ns": 659232,
+      "share_pct": 3.7458066275739803
+    },
+    {
+      "name": "wait_final_pv",
+      "count": 1664,
+      "median_ns": 224.0,
+      "p95_ns": 224,
+      "max_ns": 256,
+      "sum_ns": 370016,
+      "share_pct": 2.102459202691031
+    },
+    {
+      "name": "wait_probability",
+      "count": 832,
+      "median_ns": 416.0,
+      "p95_ns": 448,
+      "max_ns": 448,
+      "sum_ns": 354944,
+      "share_pct": 2.0168189463157415
+    },
+    {
+      "name": "qk_mma",
+      "count": 832,
+      "median_ns": 320.0,
+      "p95_ns": 320,
+      "max_ns": 352,
+      "sum_ns": 261824,
+      "share_pct": 1.487703986544843
+    },
+    {
+      "name": "wait_query",
+      "count": 1024,
+      "median_ns": 192.0,
+      "p95_ns": 416,
+      "max_ns": 448,
+      "sum_ns": 243424,
+      "share_pct": 1.38315377971726
+    },
+    {
+      "name": "wait_kv_slot",
+      "count": 3312,
+      "median_ns": 32.0,
+      "p95_ns": 64,
+      "max_ns": 64,
+      "sum_ns": 134208,
+      "share_pct": 0.7625801172780581
+    },
+    {
+      "name": "wait_k_slot",
+      "count": 1024,
+      "median_ns": 64.0,
+      "p95_ns": 64,
+      "max_ns": 96,
+      "sum_ns": 53280,
+      "share_pct": 0.30274103368334926
+    },
+    {
+      "name": "mma_issue",
+      "count": 1024,
+      "median_ns": 32.0,
+      "p95_ns": 64,
+      "max_ns": 64,
+      "sum_ns": 41792,
+      "share_pct": 0.23746533933360608
+    },
+    {
+      "name": "wait_acc_slot",
+      "count": 1002,
+      "median_ns": 32.0,
+      "p95_ns": 64,
+      "max_ns": 64,
+      "sum_ns": 36640,
+      "share_pct": 0.2081912814218828
+    },
+    {
+      "name": "pv_mma",
+      "count": 754,
+      "median_ns": 32.0,
+      "p95_ns": 64,
+      "max_ns": 64,
+      "sum_ns": 25728,
+      "share_pct": 0.14618846311195963
+    },
+    {
+      "name": "tma_query",
+      "count": 794,
+      "median_ns": 32.0,
+      "p95_ns": 32,
+      "max_ns": 32,
+      "sum_ns": 25408,
+      "share_pct": 0.14437019864539297
+    },
+    {
+      "name": "tma_issue",
+      "count": 758,
+      "median_ns": 32.0,
+      "p95_ns": 32,
+      "max_ns": 32,
+      "sum_ns": 24256,
+      "share_pct": 0.137824446565753
+    }
+  ],
+  "observed_track_ns": 17599200,
+  "wait_track_ns": 9278176,
+  "wait_share_pct": 52.71930542297377,
+  "denominator": "各轨道已记录阶段区间的并集之和。同步等待由 wait_* 阶段定义。",
+  "mma_issue_softmax_overlap": {
+    "qk_mma": {
+      "intervals": 832,
+      "overlapping_intervals": 0,
+      "issue_ns": 261824,
+      "overlap_ns": 0,
+      "overlap_pct": 0.0
+    },
+    "pv_mma": {
+      "intervals": 754,
+      "overlapping_intervals": 0,
+      "issue_ns": 25728,
+      "overlap_ns": 0,
+      "overlap_pct": 0.0
+    }
+  }
+}

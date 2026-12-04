@@ -10,21 +10,6 @@ _next_plan = count()
 _plans = WeakValueDictionary()
 
 
-@torch.library.custom_op("b200_lab::mla_decode_out", mutates_args=("out",), device_types="cuda")
-def mla_decode_out(query: torch.Tensor, latent: torch.Tensor, scale: torch.Tensor,
-                   out: torch.Tensor, plan: int) -> None:
-    _plans[plan](query, latent, scale, out)
-
-
-@mla_decode_out.register_fake
-def _fake_mla_decode_out(query, latent, scale, out, plan):
-    torch._check(query.ndim == out.ndim == 4)
-    torch._check(out.shape == query.shape)
-    torch._check(query.dtype == torch.float8_e4m3fn)
-    torch._check(out.dtype == torch.bfloat16)
-    torch._check(latent.dtype == scale.dtype == torch.uint8)
-
-
 @torch.library.custom_op("b200_lab::grouped_fp4_out", mutates_args=("out",), device_types="cuda")
 def grouped_fp4_out(a: torch.Tensor, b: torch.Tensor, scale_a: torch.Tensor, scale_b: torch.Tensor,
                     out: torch.Tensor, plan: int) -> None:
@@ -56,21 +41,43 @@ def bind_grouped(grouped, output):
     return launch
 
 
-def bind_mla(decode):
-    """Keep the workspace and descriptors alive for this serial decode stream."""
+@torch.library.custom_op("b200_lab::mla_fp8_out", mutates_args=("out",), device_types="cuda")
+def mla_fp8_out(query: torch.Tensor, latent: torch.Tensor, out: torch.Tensor, plan: int) -> None:
+    _plans[plan](query, latent, out)
+
+
+@mla_fp8_out.register_fake
+def _fake_mla_fp8_out(query, latent, out, plan):
+    torch._check(query.ndim == latent.ndim == out.ndim == 4)
+    torch._check(query.dtype == latent.dtype == torch.float8_e4m3fn)
+    torch._check(query.shape == out.shape)
+    torch._check(out.dtype == torch.bfloat16)
+
+
+@torch.library.custom_op("b200_lab::mla_fp8_indexed_out", mutates_args=("out",), device_types="cuda")
+def mla_fp8_indexed_out(query: torch.Tensor, latent: torch.Tensor, indices: torch.Tensor, out: torch.Tensor, plan: int) -> None:
+    _plans[plan](query, latent, indices, out)
+
+
+@mla_fp8_indexed_out.register_fake
+def _fake_indexed(query, latent, indices, out, plan):
+    torch._check(query.ndim == 5 and query.shape[1] == 2)
+    _fake_mla_fp8_out(query[:, 0], latent, out, plan)
+    torch._check(indices.dtype == torch.int32)
+    torch._check(indices.ndim == 3)
+    torch._check(indices.shape[0] == query.shape[0])
+
+
+def bind_mla_fp8(decode, *, indexed=False):
     plan = next(_next_plan)
     apply = decode.launch_into
     _plans[plan] = apply
-    expected = tuple((x.shape, x.stride(), x.dtype, x.device) for x in decode.native_inputs)
 
-    def launch(query, latent, scale, out):
-        if tuple((x.shape, x.stride(), x.dtype, x.device) for x in (query, latent, scale)) != expected:
-            raise ValueError("MLA custom op received inputs that do not match the compiled plan")
-        if out.shape != query.shape or out.device != query.device or out.dtype != torch.bfloat16 or not out.is_contiguous():
-            raise ValueError("MLA custom op needs contiguous BF16 output on the input device")
-        mla_decode_out(query, latent, scale, out, plan)
+    op = mla_fp8_indexed_out if indexed else mla_fp8_out
 
-    # Keep a strong reference only as long as the bound launch exists.
-    launch.plan = plan
+    def launch(*args):
+        op(*args, plan)
+
     launch.compiled = apply
+    launch.plan = plan
     return launch

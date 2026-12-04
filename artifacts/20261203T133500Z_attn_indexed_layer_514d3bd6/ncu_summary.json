@@ -1,0 +1,389 @@
+{
+  "source": "ncu_metrics.json",
+  "launches": [
+    {
+      "name": "nvjet_tst_256x8_64x6_2x1_v_bz_TNT",
+      "kernel": "nvjet_tst_256x8_64x6_2x1_v_bz_TNT",
+      "duration_ns": 11360.0,
+      "compute_sol": 12.022933193873026,
+      "dram_sol": 43.48069554966107,
+      "l2_hit": 1.2291061944941792,
+      "tensor_active": 1.8852919711948828,
+      "occupancy": 10.444619931909784,
+      "top_stalls": [
+        {
+          "name": "long_scoreboard",
+          "value": 76.30505340989791
+        },
+        {
+          "name": "short_scoreboard",
+          "value": 5.105268061356136
+        },
+        {
+          "name": "wait",
+          "value": 4.171666871302291
+        },
+        {
+          "name": "barrier",
+          "value": 1.079087863955769
+        },
+        {
+          "name": "math_pipe_throttle",
+          "value": 0.27216280933656717
+        }
+      ]
+    },
+    {
+      "name": "elementwise_kernel",
+      "kernel": "elementwise_kernel",
+      "duration_ns": 7136.0,
+      "compute_sol": 2.9378555249637,
+      "dram_sol": 0.5266383781235267,
+      "l2_hit": 25.233743781533356,
+      "tensor_active": 0.0,
+      "occupancy": 10.73276578144214,
+      "top_stalls": [
+        {
+          "name": "long_scoreboard",
+          "value": 57.21462437561473
+        },
+        {
+          "name": "short_scoreboard",
+          "value": 18.101585983421458
+        },
+        {
+          "name": "wait",
+          "value": 10.362726285774983
+        },
+        {
+          "name": "not_selected",
+          "value": 0.25499611677539236
+        },
+        {
+          "name": "math_pipe_throttle",
+          "value": 0.1500352456087834
+        }
+      ]
+    },
+    {
+      "name": "elementwise_kernel",
+      "kernel": "elementwise_kernel",
+      "duration_ns": 6784.0,
+      "compute_sol": 0.38586957077119755,
+      "dram_sol": 0.10896483407627539,
+      "l2_hit": 51.16572148708255,
+      "tensor_active": 0.0,
+      "occupancy": 5.750681534813846,
+      "top_stalls": [
+        {
+          "name": "long_scoreboard",
+          "value": 61.06656031449855
+        },
+        {
+          "name": "short_scoreboard",
+          "value": 11.41986618790926
+        },
+        {
+          "name": "wait",
+          "value": 9.64653874192809
+        },
+        {
+          "name": "barrier",
+          "value": 0.0
+        },
+        {
+          "name": "lg_throttle",
+          "value": 0.0
+        }
+      ]
+    },
+    {
+      "name": "_project_cache",
+      "kernel": "_project_cache",
+      "duration_ns": 7936.0,
+      "compute_sol": 0.2244942521579072,
+      "dram_sol": 1.1143509127789046,
+      "l2_hit": 11.363181089743591,
+      "tensor_active": 12.625453110743964,
+      "occupancy": 6.571030503291989,
+      "top_stalls": [
+        {
+          "name": "long_scoreboard",
+          "value": 44.81933434280455
+        },
+        {
+          "name": "wait",
+          "value": 15.303583622814049
+        },
+        {
+          "name": "short_scoreboard",
+          "value": 13.593420622903121
+        },
+        {
+          "name": "barrier",
+          "value": 5.88878002434607
+        },
+        {
+          "name": "mio_throttle",
+          "value": 0.008313292360678126
+        }
+      ]
+    },
+    {
+      "name": "kernel_cutlass_index_tiles_TiledMMA_ThrLayoutVMNK11110000_PermutationMNK____MMAAtom_ThrID10_ShapeMNK1283232_TVLayoutA1128321281128_TVLayoutB1323232132_TVLayoutC1128321281128_CopyAtom_ThrI_0",
+      "kernel": "kernel_cutlass_index_tiles_TiledMMA_ThrLayoutVMNK11110000_PermutationMNK____MMAAtom_ThrID10_ShapeMNK1283232_TVLayoutA1128321281128_TVLayoutB1323232132_TVLayoutC1128321281128_CopyAtom_ThrI_0",
+      "duration_ns": 6912.0,
+      "compute_sol": 1.2721984874293946,
+      "dram_sol": 4.164475606193398,
+      "l2_hit": 4.3112698253026185,
+      "tensor_active": 2.162230644973975,
+      "occupancy": 8.956425786817574,
+      "top_stalls": [
+        {
+          "name": "long_scoreboard",
+          "value": 41.53070208323138
+        },
+        {
+          "name": "barrier",
+          "value": 19.555060100379055
+        },
+        {
+          "name": "wait",
+          "value": 10.842357107549441
+        },
+        {
+          "name": "short_scoreboard",
+          "value": 3.732181235428357
+        },
+        {
+          "name": "not_selected",
+          "value": 0.1638264544031334
+        }
+      ]
+    },
+    {
+      "name": "FilteredTopKUnifiedKernel",
+      "kernel": "FilteredTopKUnifiedKernel",
+      "duration_ns": 11488.0,
+      "compute_sol": 0.7632988395543359,
+      "dram_sol": 0.1478119180633147,
+      "l2_hit": 61.013653289201486,
+      "tensor_active": 0.0,
+      "occupancy": 49.45800307510154,
+      "top_stalls": [
+        {
+          "name": "barrier",
+          "value": 25.929264476390067
+        },
+        {
+          "name": "long_scoreboard",
+          "value": 17.402558760736188
+        },
+        {
+          "name": "wait",
+          "value": 13.512141121848234
+        },
+        {
+          "name": "not_selected",
+          "value": 8.794803753785787
+        },
+        {
+          "name": "short_scoreboard",
+          "value": 8.7633965077002
+        }
+      ]
+    },
+    {
+      "name": "FinalizeTopKIndicesKernel",
+      "kernel": "FinalizeTopKIndicesKernel",
+      "duration_ns": 7328.0,
+      "compute_sol": 0.13028218021926416,
+      "dram_sol": 0.04597701149425287,
+      "l2_hit": 56.17961810169966,
+      "tensor_active": 0.0,
+      "occupancy": 3.3043653163465048,
+      "top_stalls": [
+        {
+          "name": "long_scoreboard",
+          "value": 27.438035672921007
+        },
+        {
+          "name": "wait",
+          "value": 27.00287898342103
+        },
+        {
+          "name": "short_scoreboard",
+          "value": 20.558258049571464
+        },
+        {
+          "name": "barrier",
+          "value": 4.025613024918099
+        },
+        {
+          "name": "lg_throttle",
+          "value": 0.0
+        }
+      ]
+    },
+    {
+      "name": "elementwise_kernel",
+      "kernel": "elementwise_kernel",
+      "duration_ns": 6880.0,
+      "compute_sol": 5.618941269764205,
+      "dram_sol": 0.2935717076983197,
+      "l2_hit": 33.24830408701015,
+      "tensor_active": 0.0,
+      "occupancy": 20.734216317505176,
+      "top_stalls": [
+        {
+          "name": "long_scoreboard",
+          "value": 53.892220722915106
+        },
+        {
+          "name": "short_scoreboard",
+          "value": 10.626177827471238
+        },
+        {
+          "name": "wait",
+          "value": 8.997748170230436
+        },
+        {
+          "name": "not_selected",
+          "value": 1.15344878736221
+        },
+        {
+          "name": "math_pipe_throttle",
+          "value": 0.5833014692887525
+        }
+      ]
+    },
+    {
+      "name": "kernel_cutlass_decode_TiledMMA_ThrLayoutVMNK11110000_PermutationMNK____MMAAtom_ThrID10_ShapeMNK1286432_TVLayoutA1128321281128_TVLayoutB1643264164_TVLayoutC1128641281128_TiledMMA_ThrLayout_0",
+      "kernel": "kernel_cutlass_decode_TiledMMA_ThrLayoutVMNK11110000_PermutationMNK____MMAAtom_ThrID10_ShapeMNK1286432_TVLayoutA1128321281128_TVLayoutB1643264164_TVLayoutC1128641281128_TiledMMA_ThrLayout_0",
+      "duration_ns": 16896.0,
+      "compute_sol": 1.482923305373841,
+      "dram_sol": 1.0413079191655286,
+      "l2_hit": 47.26305982867141,
+      "tensor_active": 6.309012214469449,
+      "occupancy": 9.178757913220277,
+      "top_stalls": [
+        {
+          "name": "long_scoreboard",
+          "value": 66.34670529433029
+        },
+        {
+          "name": "barrier",
+          "value": 17.181873557545256
+        },
+        {
+          "name": "wait",
+          "value": 5.662004177905069
+        },
+        {
+          "name": "short_scoreboard",
+          "value": 1.9386026958262657
+        },
+        {
+          "name": "mio_throttle",
+          "value": 0.6940510038094707
+        }
+      ]
+    },
+    {
+      "name": "merge_head_tiles",
+      "kernel": "merge_head_tiles",
+      "duration_ns": 7200.0,
+      "compute_sol": 0.8944978583730936,
+      "dram_sol": 3.831054051539678,
+      "l2_hit": 1.7623083500045655,
+      "tensor_active": 0.0,
+      "occupancy": 6.094821167047027,
+      "top_stalls": [
+        {
+          "name": "long_scoreboard",
+          "value": 67.01540473723936
+        },
+        {
+          "name": "barrier",
+          "value": 11.985808450755876
+        },
+        {
+          "name": "short_scoreboard",
+          "value": 7.516998383434636
+        },
+        {
+          "name": "wait",
+          "value": 3.9351295849796935
+        },
+        {
+          "name": "lg_throttle",
+          "value": 0.0
+        }
+      ]
+    },
+    {
+      "name": "nvjet_tst_32x64_64x16_4x1_v_bz_splitK_TNN",
+      "kernel": "nvjet_tst_32x64_64x16_4x1_v_bz_splitK_TNN",
+      "duration_ns": 15840.0,
+      "compute_sol": 24.955254867450417,
+      "dram_sol": 27.880379746835445,
+      "l2_hit": 24.461068965905554,
+      "tensor_active": 37.54859298771318,
+      "occupancy": 9.949353806367151,
+      "top_stalls": [
+        {
+          "name": "long_scoreboard",
+          "value": 67.35495915201385
+        },
+        {
+          "name": "wait",
+          "value": 10.999379153317783
+        },
+        {
+          "name": "short_scoreboard",
+          "value": 6.1160213200522575
+        },
+        {
+          "name": "math_pipe_throttle",
+          "value": 1.626899994161815
+        },
+        {
+          "name": "barrier",
+          "value": 0.7067952157777292
+        }
+      ]
+    },
+    {
+      "name": "splitKreduce_kernel",
+      "kernel": "splitKreduce_kernel",
+      "duration_ns": 4864.0,
+      "compute_sol": 0.45789240389208535,
+      "dram_sol": 0.13402777777777777,
+      "l2_hit": 47.51484111279245,
+      "tensor_active": 0.0,
+      "occupancy": 12.566363380545917,
+      "top_stalls": [
+        {
+          "name": "long_scoreboard",
+          "value": 19.262580340286654
+        },
+        {
+          "name": "short_scoreboard",
+          "value": 14.801235628371032
+        },
+        {
+          "name": "wait",
+          "value": 8.749031028053048
+        },
+        {
+          "name": "mio_throttle",
+          "value": 6.967286575926663
+        },
+        {
+          "name": "not_selected",
+          "value": 1.1241238514918095
+        }
+      ]
+    }
+  ]
+}

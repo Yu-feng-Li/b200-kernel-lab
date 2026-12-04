@@ -1,0 +1,134 @@
+{
+  "parser": "Perfetto Trace Processor",
+  "source": "iket.pftrace",
+  "phases": [
+    {
+      "name": "softmax_quantize_p",
+      "count": 32768,
+      "median_ns": 640.0,
+      "p95_ns": 832,
+      "max_ns": 864,
+      "sum_ns": 22028480,
+      "share_pct": 43.4900721286122
+    },
+    {
+      "name": "wait_kv_slot",
+      "count": 8185,
+      "median_ns": 1120,
+      "p95_ns": 1184,
+      "max_ns": 2848,
+      "sum_ns": 8389568,
+      "share_pct": 16.563236203673462
+    },
+    {
+      "name": "wait_qk",
+      "count": 32768,
+      "median_ns": 160.0,
+      "p95_ns": 352,
+      "max_ns": 2208,
+      "sum_ns": 6904608,
+      "share_pct": 13.631530633969879
+    },
+    {
+      "name": "correct_o",
+      "count": 10770,
+      "median_ns": 384.0,
+      "p95_ns": 416,
+      "max_ns": 416,
+      "sum_ns": 4053280,
+      "share_pct": 8.002251610526974
+    },
+    {
+      "name": "wait_probability",
+      "count": 8192,
+      "median_ns": 544.0,
+      "p95_ns": 608,
+      "max_ns": 1120,
+      "sum_ns": 3684864,
+      "share_pct": 7.274900544391917
+    },
+    {
+      "name": "qk_mma",
+      "count": 8192,
+      "median_ns": 352.0,
+      "p95_ns": 384,
+      "max_ns": 416,
+      "sum_ns": 2894944,
+      "share_pct": 5.715388595504233
+    },
+    {
+      "name": "wait_inputs",
+      "count": 8192,
+      "median_ns": 96.0,
+      "p95_ns": 320,
+      "max_ns": 1152,
+      "sum_ns": 997088,
+      "share_pct": 1.9685166220535268
+    },
+    {
+      "name": "wait_pv",
+      "count": 16128,
+      "median_ns": 32.0,
+      "p95_ns": 64,
+      "max_ns": 64,
+      "sum_ns": 756640,
+      "share_pct": 1.4938083869333305
+    },
+    {
+      "name": "tma_issue_latent",
+      "count": 8037,
+      "median_ns": 32,
+      "p95_ns": 96,
+      "max_ns": 96,
+      "sum_ns": 383520,
+      "share_pct": 0.7571703750220328
+    },
+    {
+      "name": "final_store",
+      "count": 256,
+      "median_ns": 960.0,
+      "p95_ns": 1024,
+      "max_ns": 1056,
+      "sum_ns": 247104,
+      "share_pct": 0.48784894751106694
+    },
+    {
+      "name": "pv_mma",
+      "count": 6745,
+      "median_ns": 32,
+      "p95_ns": 32,
+      "max_ns": 96,
+      "sum_ns": 217344,
+      "share_pct": 0.4290948007634248
+    },
+    {
+      "name": "wait_final_pv",
+      "count": 256,
+      "median_ns": 256.0,
+      "p95_ns": 800,
+      "max_ns": 928,
+      "sum_ns": 94304,
+      "share_pct": 0.18618115103795832
+    }
+  ],
+  "observed_track_ns": 50651744,
+  "wait_track_ns": 20827072,
+  "wait_share_pct": 41.11817354206007,
+  "denominator": "各轨道已记录阶段区间的并集之和。同步等待由 wait_* 阶段定义。",
+  "mma_issue_softmax_overlap": {
+    "qk_mma": {
+      "intervals": 8192,
+      "overlapping_intervals": 8060,
+      "issue_ns": 2894944,
+      "overlap_ns": 2804384,
+      "overlap_pct": 96.87178750262527
+    },
+    "pv_mma": {
+      "intervals": 6745,
+      "overlapping_intervals": 6361,
+      "issue_ns": 217344,
+      "overlap_ns": 205024,
+      "overlap_pct": 94.33156654888104
+    }
+  }
+}

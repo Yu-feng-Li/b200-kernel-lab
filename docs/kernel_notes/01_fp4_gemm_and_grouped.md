@@ -60,7 +60,7 @@ Warp 0–3 (Epilogue)  TMEM[ACC] ──▶ registers ──▶ BF16 ──▶ SM
 
 ## 4. 8 专家 Grouped GEMM（G7）
 
-针对 8 专家非均匀行分布（`[16, 48, 8, 128, 32, 96, 24, 64]`，共 416 行），[grouped.py](../../kernels/gemm/grouped.py) 以 Batched TMA 与 `128×192` CLC 动态调度取代 Triton v1 和逐专家循环，最后执行输出压紧。额外 Shared Wavefront 由 **388,080 降至 0**，NVFP4 热 Graph 延迟由 v1 的 **29.005 µs** 降至 **12.700 µs**（逐专家 cuBLASLt 为 **30.237 µs**，**2.381×**）。[v1 PTX][g7-ptx] · [G7 实测][g7-bench] · [G7 NCU][g7-ncu]
+针对 8 专家非均匀行分布（`[16, 48, 8, 128, 32, 96, 24, 64]`，共 416 行），[grouped.py](../../kernels/gemm/grouped.py) 以 Batched TMA 与 `128×192` CLC 动态调度取代 Triton v1 和逐专家循环，最后执行输出压紧。额外 Shared Wavefront 由 **388,080 降至 0**，NVFP4 热 Graph 延迟由 v1 的 **29.005 µs** 降至 **12.700 µs**（逐专家 cuBLASLt 为 **30.237 µs**，**2.381×**）。[G7 实测][g7-bench] · [G7 NCU][g7-ncu]
 
 ## 5. Roofline 定位摘要
 
@@ -80,6 +80,5 @@ Warp 0–3 (Epilogue)  TMEM[ACC] ──▶ registers ──▶ BF16 ──▶ SM
 [g3-ncu]: ../../artifacts/20261125T103608Z_gemm_gemm_v6_b0e29674/ncu_metrics.json
 [g5-ncu]: ../../artifacts/20261125T033708Z_gemm_gemm_v5_abbb1168/ncu_metrics.json
 [g5-bench]: ../../artifacts/20261125T033432Z_gemm_gemm_v5_a7a270ce/bench_metrics.json
-[g7-ptx]: ../../artifacts/20261124T152019Z_gemm_grouped_check_6b8e4fec/binaries/G7_moe_grouped_decode/nvfp4/grouped_check/grouped.ptx
 [g7-bench]: ../../artifacts/20261125T104247Z_gemm_grouped_gemm_v2_e315cdfb/bench_metrics.json
 [g7-ncu]: ../../artifacts/20261125T104456Z_gemm_grouped_gemm_v2_4fbb9528/ncu_metrics.json
