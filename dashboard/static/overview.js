@@ -1,7 +1,26 @@
 import {benchSelection, readTiming, speedup} from "./bench.js";
-import {panel,esc,number,labels,dtypeLabel,table,cell,card,chartBox,plot,getJSON,kpi} from "./ui.js";
+import {panel,esc,labels,getJSON} from "./ui.js";
 
-const colors = ["#64c9b1", "#73a7db", "#ac98d0"];
+const showcases = [
+  ["G6", "Dense GEMM", "Q 下投影", "cuBLASLt"],
+  ["G7", "Grouped GEMM", "8 专家", "逐专家 cuBLASLt"],
+  ["A3_fp8", "Sparse MLA", "K = 512", "FlashInfer"],
+];
+
+// Decorative tile patterns, distinct from the quantitative bars below.
+function tiles(kind) {
+  let cells = "";
+  for (let y = 0; y < 8; y++) {
+    for (let x = 0; x < 8; x++) {
+      const on = [x >= 3 && y <= 4, Math.floor(x/2) === Math.floor(y/2),
+        x <= y && (x*5+y*3)%7 < 3][kind];
+      const opacity = on ? 0.95 - 0.035*(x+y) : 0.09 + (x+y)%3*0.035;
+      cells += `<rect x="${x*10}" y="${y*10}" width="8" height="8" rx="1.6" opacity="${opacity}"/>`;
+    }
+  }
+  return `<svg aria-hidden="true" viewBox="0 0 78 78" fill="currentColor">${cells}</svg>`;
+}
+
 export async function renderOverview({records,cases,sceneKey,sceneNames,hasView,signal,families}) {
   const loads=new Map();
   const groups = families.slice(0,3);
@@ -20,57 +39,91 @@ export async function renderOverview({records,cases,sceneKey,sceneNames,hasView,
         ? s.kv_dtype==="fp8" && (s.distribution || "packed")===(["A3_fp8","A3_long"].includes(scene)?"gaussian":"packed")
         : s.dtype==="nvfp4");
       if(!g) return row;
-      for(const mode of [scene.startsWith("A4") ? "cold_slots" : (run.plan.tune_lt || scene.startsWith("A")) ? "warm_graph_paired" : "warm_graph"]){
-        const config=benchSelection([g],{timing:mode});
-        if (config.mode!==mode || !config.reference || !config.primary) continue;
-        const ratio=speedup(config.primary,config.reference,mode);
-        if(!(ratio>0)) continue;
-        Object.assign(row,{ratio,mode,group:g,primary:config.primary,reference:config.reference,
-          medium:readTiming(config.primary,mode).mode});
-        break;
-      }
+      const mode = scene.startsWith("A4") ? "cold_slots"
+        : (run.plan.tune_lt || scene.startsWith("A")) ? "warm_graph_paired" : "warm_graph";
+      const {primary, reference} = benchSelection([g],{timing:mode});
+      if (!primary || !reference) return row;
+      const ratio = speedup(primary,reference,mode);
+      if (ratio > 0) Object.assign(row,{ratio,mode,group:g,primary,reference});
     } catch(e){if(signal.aborted) throw e;row.error=true;}
     return row;
   }));
   if(signal.aborted) return;
   const links=(r,v)=>{
-    const record=v==="bench"?r.record:records.find(b=>b.profile_scenes?.includes(r.scene) && hasView(b,r.scene,v)) ||
-      records.find(b=>b.id===r.record?.id && hasView(b,r.scene,v)) ||
-      records.find(b=>hasView(b,r.scene,v));
+    const record = r.record && hasView(r.record,r.scene,v) ? r.record : null;
     if(!record) return "";
     const q=new URLSearchParams({scene:r.scene,run:record.id,view:v});
-    if(v==="bench" && r.group) for(const [k,value] of Object.entries({variant:r.group.scenario.id,
+    if (r.group) q.set("variant",r.group.scenario.id);
+    if(v==="bench" && r.group) for(const [k,value] of Object.entries({
       format:r.group.scenario.dtype,timing:r.mode,baseline:r.reference.name})) if(value) q.set(k,value);
     return "?"+esc(q.toString());
   };
-  const valid=rows.filter(r=>r.ratio);
-  const fp4=valid.filter(r=>r.scene.startsWith("G"));
-  const peak=Math.max(...fp4.map(r=>r.primary.tflops*r.primary.median_us/readTiming(r.primary,r.mode).median_us));
-  const mla=["A3_fp8","A3_long","A3_layer_fp8"].map(scene=>number(rows.find(r=>r.scene===scene)?.ratio,3)+"×");
-  panel.innerHTML='<div class="kpis">'+[
-    kpi("冻结通过场景",String(valid.length)," / "+scenes.length,"同批次、同精度对照"),
-    kpi("FP4 最高倍率",number(Math.max(...fp4.map(r=>r.ratio)),3),"×","Dense 与 Grouped"),
-    kpi("FP4 峰值吞吐",number(peak,0),"TFLOP/s","NVFP4 · 各场景所示口径"),
-    '<div class="kpi"><span class="kpi-label">FP8 MLA · 配对热 Graph</span><div class="mla-ratios">'+mla.map((value,i)=>'<div><strong>'+esc(value)+'</strong><small>'+["短序列","长序列","单层"][i]+'</small></div>').join("")+'</div></div>',
-  ].join("")+'</div>'+card("相对基线倍率","库或对照延迟 ÷ 主实现延迟 · 1× 为持平",chartBox("overview-chart","场景相对基线倍率"))+
-    card("场景状态","冻结验收批次 · Indexer 冷轮转，MLA 配对热 Graph，选优 GEMM 配对热 Graph，历史 GEMM 热 Graph。",table(
-      ["分组","场景","状态","主实现 / 对照","计时口径","自研 / 库（µs）","倍率","视图"],rows.map(r=>{
-        const jump=links(r,"bench");
-        return [groups.find(([,entries])=>Object.hasOwn(entries,r.scene))[0],{html:jump?'<a href="'+jump+'">'+esc(r.scene)+'</a>':esc(r.scene)},r.error?"读取失败":!r.record?"无实测":!r.ratio?"缺少同口径对照":r.record.state==="passed"?"通过":"已归档",
-          r.primary?cell(r.primary.name+" / "+r.reference.name,dtypeLabel(r.primary.dtype)+" / "+dtypeLabel(r.reference.dtype)):cell(sceneNames[r.scene]||r.scene),
-          labels[r.medium]||"—",r.ratio ? [r.primary,r.reference].map(x=>number(readTiming(x,r.mode).median_us,3)).join(" / ") : "—",r.ratio?number(r.ratio,3)+"×":"—",{html:["bench","ncu","iket"].map(v=>{
-            const url=links(r,v);return url?'<a href="'+url+'">'+v.toUpperCase()+'</a>':"";
-          }).filter(Boolean).join(" · ")}];
-      })));
-  const summary=panel.querySelector("tbody");
-  summary.onclick=e=>{
-    if (e.target.closest("a")) return;
-    const link=e.target.closest("tr")?.querySelector("a");
-    if(link) location.assign(link.href);
-  };
-  if(history.length) panel.insertAdjacentHTML("beforeend",'<details class="card block"><summary>历史实验归档（可选查看）</summary><div class="card-body">'+history.map(s=>'<a class="button" href="?view=bench&amp;scene='+encodeURIComponent(s)+'">'+esc(s)+'</a>').join(" ")+'</div></details>');
-  const chart=plot("overview-chart",{xAxis:{type:"category",data:valid.map(r=>r.scene),axisLabel:{interval:0,rotate:37}},
-    yAxis:{type:"value",name:"倍率 ×"},series:[{type:"bar",name:"相对基线",data:valid.map(r=>({value:r.ratio,itemStyle:{color:colors[groups.findIndex(([,entries])=>Object.hasOwn(entries,r.scene))]}})),
-      markLine:{symbol:"none",data:[{yAxis:1}]}}]});
-  chart?.on("click",p=>{if(valid[p.dataIndex]) location.search=links(valid[p.dataIndex],"bench").replaceAll("&amp;","&");});
+  const sections = [
+    ["Dense GEMM", rows.filter(r => /^G[1-6]$/.test(r.scene))],
+    ["Grouped GEMM", rows.filter(r => r.scene === "G7")],
+    ["FP8 Attention", rows.filter(r => r.scene.startsWith("A"))],
+    ["Decode 泛化", rows.filter(r => /^[DH]/.test(r.scene))],
+    ["全部", rows],
+  ];
+  const cards = showcases.map(([key, name, detail, library], i) => {
+    const row = rows.find(r => r.scene === key);
+    const url = links(row,"bench");
+    return `<a class="highlight" ${url ? `href="${url}"` : ""}>
+      ${tiles(i)}<span>${name} <small>${i === 2 ? "FP8" : "NVFP4"}</small></span>
+      <strong>${row.ratio ? row.ratio.toFixed(3)+"×" : "—"}</strong>
+      <span>${detail} · 对比 ${library}</span></a>`;
+  }).join("");
+  const valid = rows.filter(r => r.ratio);
+  document.getElementById("context").textContent =
+    `NVIDIA B200   /   SM100     ·     ${valid.length} 个可比场景     ·     单卡合成输入`;
+  panel.innerHTML = `<div class="highlights">${cards}</div>
+    <section class="matrix card">
+      <div class="matrix-heading"><h2>场景对比</h2>
+      <div role="group" aria-label="筛选算子">${sections.map(([name], i) =>
+        `<button type="button" data-section="${i}">${name}</button>`).join("")}</div></div>
+      <div id="results" aria-live="polite"></div>
+    </section>`;
+  const buttons = panel.querySelectorAll("[data-section]");
+  const results = panel.querySelector("#results");
+  function show(index) {
+    buttons.forEach((b,i) => b.setAttribute("aria-pressed", i === index));
+    const items = sections[index][1];
+    const maxGain = Math.max(0.25, ...items.filter(r => r.ratio).map(r => r.ratio - 1));
+    const span = Math.ceil(maxGain * 4) / 4;
+    const left = Math.ceil(20 * Math.max(0.05, ...items.filter(r => r.ratio).map(r => 1 - r.ratio))) / 20;
+    const origin = 100*left/(left+span);
+    const body = items.map(r => {
+      const url = links(r,"bench");
+      const s = r.group?.scenario;
+      const dims = s?.M ? [s.M,s.N,s.K].join(" × ") : s ? `B${s.B} · H${s.H_q} · KV ${s.S_kv}` : "";
+      const label = `<span class="case-code">${esc(r.scene)}</span><span>${esc(sceneNames[r.scene])}<small>${esc(dims)}</small></span>`;
+      const title = url ? `<a class="op-name" href="${url}">${label}</a>` : `<span class="op-name">${label}</span>`;
+      if (!r.ratio) return `<div class="matrix-row">${title}<span class="missing">${r.error ? "读取失败" : r.record ? "缺少同口径对照" : "暂无数据"}</span></div>`;
+      const delta = 100*(r.ratio-1)/(span+left);
+      const latency = row => readTiming(row,r.mode).median_us.toFixed(3);
+      const views = ["ncu","iket"].map(v => {
+        const href = links(r,v);
+        return href ? `<a href="${href}" aria-label="${esc(r.scene)} ${v}">${v.toUpperCase()}</a>` : "";
+      }).join("");
+      const lib = r.reference.name;
+      return `<div class="matrix-row ${r.ratio < 1 ? "slower" : ""}">
+        ${title}
+        <span class="protocol" title="${esc(r.primary.name+" / "+lib)}">${esc(labels[r.mode])}<small>${esc(lib)}</small></span>
+        <span class="time self">${latency(r.primary)}</span><span class="time ref">${latency(r.reference)}</span>
+        <a class="gain" href="${url}" aria-label="${esc(r.scene)} 倍率 ${r.ratio.toFixed(3)}">
+          <span class="track"><i style="left:${Math.max(0,origin+Math.min(0,delta))}%;width:${Math.abs(delta)}%"></i></span>
+          <b>${r.ratio.toFixed(3)}×</b></a>
+        <span class="tools">${views}</span></div>`;
+    }).join("");
+    results.style.setProperty("--origin",origin+"%");
+    results.innerHTML = `<div class="matrix-row matrix-head"><span>算子 / 形状</span><span>计时 / 对照</span>
+        <span>自研 µs</span><span>对照 µs</span><span>相对倍率</span><span>分析</span></div>
+      ${body}<div class="matrix-note">倍率 = 对照延迟 ÷ 自研延迟。竖线为 1×，向右更快，向左更慢。<span>当前横轴 ${(1-left).toFixed(2)}× – ${(1+span).toFixed(2)}×</span></div>`;
+  }
+  buttons.forEach((b,i) => b.onclick = () => show(i));
+  const initial = sections.findIndex(([,items]) => items.some(r => r.ratio));
+  show(initial < 0 ? sections.length - 1 : initial);
+  if (history.length) panel.insertAdjacentHTML("beforeend",
+    `<details class="card archive"><summary>历史实验 · ${history.length} 个场景</summary><div class="card-body">${history.map(s =>
+      `<a class="button" href="?view=bench&amp;scene=${encodeURIComponent(s)}">${esc(s)}</a>`).join(" ")}</div></details>`);
 }

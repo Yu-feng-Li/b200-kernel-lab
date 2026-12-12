@@ -5,8 +5,8 @@ import { actionName, renderNcu, renderIket, compareHistory } from "./profiles.js
 
 const families = [
   ["GEMM", {
-    G1: "小 M MoE Decode", G2: "TP4 MoE Down", G3: "MoE Gate / Up Prefill", G4: "宽 N 投影",
-    G5: "Dense FP4 峰值测试", G6: "Q 下投影", G7: "变长专家 Grouped GEMM",
+    G1: "小 M MoE Decode", G2: "TP4 MoE Down", G3: "MoE Gate / Up Prefill", G4: "Q 上投影",
+    G5: "大矩阵压力测试", G6: "Q 下投影", G7: "8 专家 MoE",
   }],
   ["GEMM Decode 泛化", Object.fromEntries(["D1","D8","D32","D64","H4","H48","H96"].map(key=>[key,"解码泛化 · M="+key.slice(1)]))],
   ["Attention FP8", {
@@ -131,11 +131,22 @@ function renderNavigation() {
   const extra = [...cases.keys()].filter((key) => !Object.hasOwn(sceneNames, key));
   const groups = [...families.map(([name, entries]) => [name, Object.keys(entries)]), ["其他场景", extra]]
     .map(([name, keys]) => [name, keys.filter((key) => cases.has(key))]).filter(([, keys]) => keys.length);
-  byId("scenes").innerHTML = groups.map(([name, keys]) => `${["Attention 历史","其他场景"].includes(name) ? "<details><summary>历史实验归档</summary>" : ""}<div class="nav-group"><h2 class="nav-heading">${name}</h2>
-    <div class="nav-list">${keys.map((key) => `<button class="scene-button" type="button" data-scene="${esc(key)}"
-      title="${esc(caseShape(cases.get(key)) || sceneNames[key] || key)}"><span class="scene-tag">${esc(key)}</span>
-      <span class="scene-label">${esc(sceneNames[key] || key)}${name==="GEMM Decode 泛化" ? `<small class="holdout-shape">N ${number(cases.get(key).N,0)} · K ${number(cases.get(key).K,0)}</small>` : ""}</span></button>`).join("")}</div></div>${["Attention 历史","其他场景"].includes(name) ? "</details>" : ""}`).join("");
-  sceneSelect.innerHTML = groups.map(([name, keys]) => `<optgroup label="${name}">${keys.map((key) =>
+  byId("scenes").innerHTML = groups.map(([name, keys]) => {
+    const holdout = name === "GEMM Decode 泛化";
+    const folded = holdout || ["Attention 历史","其他场景"].includes(name);
+    const buttons = keys.map(key => {
+      const shape = cases.get(key);
+      const dims = holdout ? `<small class="holdout-shape">N ${number(shape.N,0)} · K ${number(shape.K,0)}</small>` : "";
+      return `<button class="scene-button" type="button" data-scene="${esc(key)}"
+        title="${esc(caseShape(shape) || sceneNames[key] || key)}"><span class="scene-tag">${esc(key)}</span>
+        <span class="scene-label">${esc(sceneNames[key] || key)}${dims}</span></button>`;
+    }).join("");
+    const list = `<div class="nav-list">${buttons}</div>`;
+    return folded
+      ? `<details><summary>${holdout ? "Decode 泛化" : esc(name)} · ${keys.length}</summary>${list}</details>`
+      : `<div class="nav-group"><h2 class="nav-heading">${esc(name)}</h2>${list}</div>`;
+  }).join("");
+  sceneSelect.innerHTML = '<option value="" disabled>选择场景</option>' + groups.map(([name, keys]) => `<optgroup label="${name}">${keys.map((key) =>
     `<option value="${esc(key)}">${esc(key)} · ${esc(sceneNames[key] || key)}</option>`).join("")}</optgroup>`).join("");
   byId("inventory").textContent = `${records.length} 个本地批次`;
   sceneSelect.disabled = !cases.size;
@@ -150,7 +161,11 @@ function renderHeader(scenario = cases.get(state.scene)) {
   document.title = [state.scene, sceneName(), "Kernel Lab"].filter(Boolean).join(" · ");
   sceneSelect.value = state.scene;
   for (const button of byId("scenes").querySelectorAll("[data-scene]")) {
-    if (button.dataset.scene === state.scene) button.setAttribute("aria-current", "page");
+    if (button.dataset.scene === state.scene) {
+      button.setAttribute("aria-current", "page");
+      const group = button.closest("details");
+      if (group) group.open = true;
+    }
     else button.removeAttribute("aria-current");
   }
   for (const tab of tabs) {
@@ -245,6 +260,7 @@ function renderRun(record, run, focusOption) {
 async function navigate(patch = {}, method = "pushState", reload = false, focusOption) {
   Object.assign(state, patch);
   const overview = state.view==="overview";
+  document.body.classList.toggle("overview",overview);
   byId("view-tabs").hidden=overview;
   if (overview) {
     state.scene=""; state.run="";
@@ -252,8 +268,10 @@ async function navigate(patch = {}, method = "pushState", reload = false, focusO
     recordRequest?.abort(); viewRequest?.abort(); clearCharts(); selected=null;
     recordRequest=new AbortController();
     const {signal}=recordRequest;
-    renderHeader(); byId("title").textContent="全场景总览";
-    document.title="全场景总览 · Kernel Lab";
+    renderHeader();
+    byId("title").textContent="低精度算子性能";
+    byId("breadcrumb").textContent="性能总览";
+    document.title="性能总览 · B200 Kernel Lab";
     panel.setAttribute("aria-labelledby","title");
     filters.replaceChildren(); byId("run-status").replaceChildren();
     byId("run-footer").hidden=true; byId("files-open").disabled=true;

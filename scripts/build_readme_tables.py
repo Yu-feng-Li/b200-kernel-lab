@@ -1,4 +1,4 @@
-"""Generate the README benchmark table from archived, matched B200 measurements."""
+"""Generate the historical table in docs/benchmarks.md from archived, matched B200 measurements."""
 
 import argparse
 from dataclasses import dataclass
@@ -159,7 +159,7 @@ def render_row(artifacts, evidence):
     columns = (
         evidence.scene, shape(group["scenario"]), formats, MODES[evidence.mode],
         f"{name} **{our_us:,.3f}**", f"{library_name} **{library_us:,.3f}**",
-        ratio, error_pair(ours, library), f"[数据](artifacts/{relative_path.as_posix()})",
+        ratio, error_pair(ours, library), f"[数据](../artifacts/{relative_path.as_posix()})",
     )
     return "| " + " | ".join(s.replace("|", r"\|") for s in columns) + " |"
 
@@ -175,7 +175,7 @@ def render_table(artifacts):
 
 def replace_table(readme, table):
     if readme.count(START) != 1 or readme.count(END) != 1 or readme.index(START) >= readme.index(END):
-        raise ValueError("README needs one correctly ordered benchmark marker pair")
+        raise ValueError("Benchmark document needs one correctly ordered benchmark marker pair")
     head, _, rest = readme.partition(START)
     _, _, tail = rest.partition(END)
     return f"{head}{START}\n{table}\n{END}{tail}"
@@ -187,7 +187,7 @@ def main():
     cli.add_argument("--artifacts", type=Path, default=ROOT / "artifacts", help="Local artifact root")
     args = cli.parse_args()
 
-    path = ROOT / "README.md"
+    path = ROOT / "docs/benchmarks.md"
     try:
         current = path.read_text(encoding="utf-8")
         expected = replace_table(current, render_table(args.artifacts))
@@ -196,11 +196,11 @@ def main():
         return 1
     if args.check and current != expected:
         sys.stderr.writelines(unified_diff(current.splitlines(True), expected.splitlines(True),
-                                          fromfile="README.md", tofile="generated"))
+                                          fromfile="docs/benchmarks.md", tofile="generated"))
         return 1
     if not args.check and current != expected:
         path.write_text(expected, encoding="utf-8")
-    print(f"README benchmark table: {len(RESULTS)} matched rows")
+    print(f"Historical benchmark table: {len(RESULTS)} matched rows")
     return 0
 
 

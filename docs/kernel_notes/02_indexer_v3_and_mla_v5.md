@@ -159,6 +159,6 @@ $$\text{Score}[t] = \text{scale}[t] \times \sum_{h} w_h \cdot \text{ReLU}\!\left
 - **裸 FP8 MLA 双参考边界**：裸 MLA 同时检查精确 FP32 参考（`atol=0.02, rtol=0.04, rel_l2 ≤ 2%`）与独立 Torch 量化参考（`atol=0.005, rtol=0.01, rel_l2 ≤ 2e−4`）。
   - **Gaussian**：K512 与 K4096 均稳定通过双参考校验（三轮 K4096 对 FP32 / 量化参考的相对 L2 分别为 **1.242%** 与 **0.0113%**）；
   - **packed / outlier**：受 E4M3 概率仅 3 位尾数限制，在 2,097,152 个输出元素中存在极少量点（K512 为 507 / 1,447 个，K4096 为 67 / 1,220 个）使两个容许区间互不相交，导致**自研与官方 FlashInfer FP8 双方**均在逐元素容差上超限（例如三轮压力批次 `packed`/`outlier` 最大绝对误差约 0.0489 / 0.4877，官方亦在 0.05–0.58 区间）。
-  - 为保持口径严谨，本仓库未放宽任何校验阈值，README 主表仅收录状态为 `passed` 的 `Gaussian` 批次并显式标出分布名称，不将 `Gaussian` 结论外推至 `packed`/`outlier`。
+  - 为保持口径严谨，本仓库未放宽任何校验阈值，[历史基准表](../benchmarks.md)仅收录状态为 `passed` 的 `Gaussian` 批次并显式标出分布名称，不将 `Gaussian` 结论外推至 `packed`/`outlier`。
 
 [一轮三分布双参考](../../artifacts/20261203T123253Z_attn_mla_fp8_e6f4f61d/bench.json) · [逐元素区间复核](../../artifacts/20261203T124200Z_fp8_mla_precision/execution.json) · [二轮三分布记录](../../artifacts/20261203T134130Z_attn_mla_fp8_1c0a7704/bench.json) · [三轮压力批次](../../artifacts/20261203T233544Z_attn_mla_fp8_8b98bb41/bench.json)
