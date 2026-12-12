@@ -96,8 +96,9 @@ def initialize(folder, plan, source):
             snapshot / name,
             ignore=shutil.ignore_patterns("__pycache__"),
         )
-    cpp = Path("/opt/lab/cublaslt.cpp")
-    if cpp.exists():
+    for cpp in Path("/opt/lab").glob("*.c*"):
+        if cpp.suffix not in (".cpp", ".cu"):
+            continue
         shutil.copy2(cpp, snapshot / "baselines" / cpp.name)
     (folder / "gpu.txt").write_text(subprocess.check_output(["nvidia-smi"], text=True))
     packages = {}

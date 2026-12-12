@@ -9,11 +9,13 @@
 | 场景 | 实测表现 | 对照 |
 |---|---|---|
 | NVFP4 Dense GEMM | 5 个投影中 4 个更快，最高 **1.228×** | 实测选优的 cuBLASLt |
-| FP4 Grouped GEMM · 8 专家 | NVFP4 **2.38×**，MXFP4 **3.85×** | 分别对比逐专家调用 cuBLASLt、CUTLASS |
+| FP4 Grouped GEMM · 8 专家 | NVFP4 **1.37×**，MXFP4 **1.48×** | CUTLASS 原生 Grouped，另测 FlashInfer/cuDNN 约 **2.15×**（专家对齐至 128 行） |
 | FP8 Sparse MLA | K=512 **1.32×**，K=4096 和单层基本持平 | FlashInfer，Gaussian 输入 |
 | MXFP4 Dense GEMM · 8192 × 8192 × 16384 | **6,860 TFLOPS**，标称峰值的 76.2% | 冷缓存单次，较 CUTLASS 快 17.2% |
 
-![B200 实测看板，展示算子延迟与相对基线倍率](docs/figures/overview.png)
+![B200 实测看板](docs/figures/overview.png)
+
+[查看 G7 原生库实测与对齐条件](docs/benchmarks.md#g7--8-专家原生-grouped-gemm)
 
 ## 本地看板
 

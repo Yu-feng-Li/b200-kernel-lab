@@ -29,9 +29,22 @@ G4 在相同 rank 1280 下测试了 12 个变体。同批配对中，改用静�
 
 冷缓存单次中位吞吐为 6,222–6,279 TFLOPS。上述结果仅用于大矩阵压力测试，独立于五个模型投影形状。[写回消融、NCU 与 IKET](../docs/kernel_notes/01_fp4_gemm_and_grouped.md)
 
+## G7 · 8 专家原生 Grouped GEMM
+
+B200，逻辑 M 为 `[16, 48, 8, 128, 32, 96, 24, 64]`，N=5120，K=2304，BF16 输出。表中为 25 轮交错热 CUDA Graph 中位延迟（µs），倍率为库延迟除以自研延迟。自研取同批 128×192 CLC 的输入顺序和按专家行数降序（LPT）中较快者。
+
+| 输入 | 自研 | FlashInfer/cuDNN | CUTLASS Grouped | 逐专家循环 |
+|---|---:|---:|---:|---:|
+| NVFP4 | 12.960（LPT） | 27.906 / **2.153×** | 17.743 / **1.369×** | 27.716 |
+| MXFP4 | 12.034（输入顺序） | 25.830 / **2.146×** | 17.808 / **1.480×** | 47.756 |
+
+- 自研与 FlashInfer `grouped_mm_fp4`（cuDNN 默认启发式）均按每专家 128 行存储，共 1024 行，计入压紧至 416 行的 `index_select`。FlashInfer 的 416 行紧凑输入在本次环境中未通过数值校验，未计时。
+- CUTLASS 原生 `kGrouped` 使用 1 SM、128×128×256 固定配置，各专家按实际 M 提交，输出直接写入 416 行。逐专家循环分别使用 cuBLASLt NVFP4 和 CUTLASS MXFP4。
+- 输入均预打包，排除路由、输入转换及建图。结果限于该专家分布和所测配置。[同批结果](../artifacts/20261212T035326Z_gemm_grouped_bc72a883/bench_metrics.json) · [紧凑输入校验](../artifacts/20261212T034725Z_gemm_grouped_bf839dba/bench.json)
+
 ## 历史 GEMM 与 Attention 明细
 
-历史 Dense 表中的 cuBLASLt 使用默认首选算法，G4 / G6 使用旧 rank 1024。G5 为峰值压力测试，额外 Decode 形状仅作回归。G7 比较逐专家调用，未对标原生 Grouped 库。
+历史 Dense 表中的 cuBLASLt 使用默认首选算法，G4 / G6 使用旧 rank 1024。G5 为峰值压力测试，额外 Decode 形状仅作回归。下表 G7 为逐专家循环历史记录，原生库结果见上节。
 
 单张 B200，固定种子合成输入。每行严格匹配同一批次、逻辑形状、格式与计时口径。倍率为 `库延迟 / 自研延迟`（大于 1.000× 表示自研耗时更短）。下表由 [scripts/build_readme_tables.py](../scripts/build_readme_tables.py) 生成并通过 `--check` 防止文档漂移。
 

@@ -123,7 +123,9 @@ Warp 0–3 (Epilogue)  TMEM[ACC] ──▶ registers ──▶ BF16 ──▶ SM
 
 ## 4. 8 专家 Grouped GEMM（G7）
 
-针对 8 专家非均匀行分布（`[16, 48, 8, 128, 32, 96, 24, 64]`，共 416 行），[grouped.py](../../kernels/gemm/grouped.py) 以 Batched TMA 与 `128×192` CLC 动态调度取代 Triton v1 和逐专家循环，最后执行输出压紧。额外 Shared Wavefront 由 **388,080 降至 0**，NVFP4 热 Graph 延迟由 v1 的 **29.005 µs** 降至 **12.700 µs**（逐专家 cuBLASLt 为 **30.237 µs**，**2.381×**）。[G7 实测][g7-bench] · [G7 NCU][g7-ncu]
+[同批原生库对照](../benchmarks.md#g7--8-专家原生-grouped-gemm)采用 25 轮配对热 Graph。自研 NVFP4 / MXFP4 分别达到 CUTLASS 原生 Grouped 的 **1.37× / 1.48×**，FlashInfer/cuDNN 的 **2.15× / 2.15×**。自研在两个专家排列中选优，CUTLASS 固定 tile，FlashInfer 使用默认启发式。
+
+历史逐专家对照针对 8 专家非均匀行分布（`[16, 48, 8, 128, 32, 96, 24, 64]`，共 416 行），[grouped.py](../../kernels/gemm/grouped.py) 以 Batched TMA 与 `128×192` CLC 动态调度取代 Triton v1 和逐专家循环，最后执行输出压紧。额外 Shared Wavefront 由 **388,080 降至 0**，NVFP4 热 Graph 延迟由 v1 的 **29.005 µs** 降至 **12.700 µs**（逐专家 cuBLASLt 为 **30.237 µs**，**2.381×**）。[G7 实测][g7-bench] · [G7 NCU][g7-ncu]
 
 ## 5. Roofline 定位摘要
 

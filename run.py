@@ -248,6 +248,10 @@ def main():
         selected_app = gemm_profile_app if args.op == "gemm" and multiple else profile_app
     else:
         selected_app = attention_app if args.op == "attn" else app
+        if args.op == "gemm" and any("M_list" in case for case in cases):
+            from modal_runner.image import grouped_app
+            from modal_runner.remote_bench import remote_grouped_bench
+            selected_app, remote = grouped_app, remote_grouped_bench
     print(f"Run {run_id}", flush=True)
     try:
         with modal.enable_output(), selected_app.run():

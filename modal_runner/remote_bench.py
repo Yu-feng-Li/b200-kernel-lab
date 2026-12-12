@@ -9,7 +9,7 @@ from time import monotonic
 
 from lab import read_json, save_json
 from lab.errors import ValidationFailure
-from modal_runner.image import app, attention_app, attention_image, gpu, volume
+from modal_runner.image import app, attention_app, attention_image, gpu, grouped_app, grouped_image, volume
 from modal_runner.timing import distinct_inputs, measure
 from modal_runner.worker import initialize, load_kernel, prepare, verify
 
@@ -177,7 +177,7 @@ def benchmark(folder, plan):
             save_json(folder / "bench.json", results)
             empty_cases.append(f"{case['id']} ({case_dtype})")
             continue
-        paired_graph = (case_dtype == "nvfp4" and op == "gemm" and "M_list" not in case) or (
+        paired_graph = (op == "gemm" and (case_dtype == "nvfp4" or "M_list" in case)) or (
             op == "attn" and case.get("kv_dtype") == "fp8"
         )
         telemetry = measure(ready, flush, policy, paired_graph=paired_graph,
@@ -365,6 +365,11 @@ def execute_bench(plan, source):
 def remote_bench(plan, source):
     execute_bench(plan, source)
 
+
+
+@grouped_app.function(**{**gpu, "image": grouped_image})
+def remote_grouped_bench(plan, source):
+    execute_bench(plan, source)
 
 
 @attention_app.function(**{**gpu, "image": attention_image})

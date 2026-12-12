@@ -1,0 +1,79 @@
+{
+  "id": "20261212T022032Z_gemm_dense_99d1e4fa",
+  "op": "gemm",
+  "command": "bench",
+  "kernel": "dense",
+  "custom": true,
+  "scenarios": [
+    {
+      "id": "G1_dsv41_moe_down_decode_small",
+      "M": 16,
+      "N": 5120,
+      "K": 2304,
+      "dtype": "nvfp4",
+      "accumulator": "fp32",
+      "output": "bf16"
+    },
+    {
+      "id": "G2_dsv41_moe_down_decode_tp4",
+      "M": 128,
+      "N": 5120,
+      "K": 576,
+      "dtype": "nvfp4",
+      "accumulator": "fp32",
+      "output": "bf16"
+    },
+    {
+      "id": "G3_dsv41_moe_gate_up_prefill",
+      "M": 4096,
+      "N": 4608,
+      "K": 5120,
+      "dtype": "nvfp4",
+      "accumulator": "fp32",
+      "output": "bf16"
+    },
+    {
+      "id": "G4_dsv41_q_b_proj_wide_n",
+      "M": 2048,
+      "N": 32768,
+      "K": 1280,
+      "dtype": "nvfp4",
+      "accumulator": "fp32",
+      "output": "bf16"
+    },
+    {
+      "id": "G6_dsv41_q_a_proj_splitk",
+      "M": 16,
+      "N": 1280,
+      "K": 5120,
+      "dtype": "nvfp4",
+      "acc_dtype": "fp32",
+      "out_dtype": "bf16"
+    }
+  ],
+  "tools": [],
+  "benchmark_policy": {
+    "seed": 41,
+    "warmup": 4,
+    "samples": 25,
+    "l2_flush_bytes": 201326592,
+    "order": "shuffled_interleaved",
+    "timing": "graph"
+  },
+  "tune_lt": true,
+  "iket_after": [
+    "G3_dsv41_moe_gate_up_prefill",
+    "G4_dsv41_q_b_proj_wide_n",
+    "G6_dsv41_q_a_proj_splitk"
+  ],
+  "ncu_after": [
+    "G1_dsv41_moe_down_decode_small",
+    "G2_dsv41_moe_down_decode_tp4",
+    "G3_dsv41_moe_gate_up_prefill",
+    "G4_dsv41_q_b_proj_wide_n",
+    "G6_dsv41_q_a_proj_splitk"
+  ],
+  "baseline_filters": [
+    "cuBLASLt"
+  ]
+}

@@ -40,7 +40,8 @@ export async function renderOverview({records,cases,sceneKey,sceneNames,hasView,
         : s.dtype==="nvfp4");
       if(!g) return row;
       const mode = scene.startsWith("A4") ? "cold_slots"
-        : (run.plan.tune_lt || scene.startsWith("A")) ? "warm_graph_paired" : "warm_graph";
+        : (run.plan.tune_lt || scene.startsWith("A") ||
+           (scene === "G7" && g.implementations.some(r=>readTiming(r,"warm_graph_paired")))) ? "warm_graph_paired" : "warm_graph";
       const {primary, reference} = benchSelection([g],{timing:mode});
       if (!primary || !reference) return row;
       const ratio = speedup(primary,reference,mode);
@@ -68,10 +69,12 @@ export async function renderOverview({records,cases,sceneKey,sceneNames,hasView,
   const cards = showcases.map(([key, name, detail, library], i) => {
     const row = rows.find(r => r.scene === key);
     const url = links(row,"bench");
+    const rival = key === "G7" && row.reference?.backend
+      ? row.reference.name.split(" ")[0] : library;
     return `<a class="highlight" ${url ? `href="${url}"` : ""}>
       ${tiles(i)}<span>${name} <small>${i === 2 ? "FP8" : "NVFP4"}</small></span>
       <strong>${row.ratio ? row.ratio.toFixed(3)+"×" : "—"}</strong>
-      <span>${detail} · 对比 ${library}</span></a>`;
+      <span>${detail} · 对比 ${esc(rival)}</span></a>`;
   }).join("");
   const valid = rows.filter(r => r.ratio);
   document.getElementById("context").textContent =

@@ -5,7 +5,7 @@ const fastest = (rows, mode) => rows.reduce((best, row) => {
   return timing && (!best || timing.median_us < readTiming(best, mode).median_us) ? row : best;
 }, null);
 const inputs = {
-  compact: "紧凑 K", prepacked: "计时前补齐", tma_oob: "TMA 越界补零",
+  pointer_array: "逐专家指针数组", compact: "紧凑 K", prepacked: "计时前补齐", tma_oob: "TMA 越界补零",
   online_activation_pad: "计时内补齐激活", split_k: "Split-K，含 FP32 归约",
 };
 
@@ -57,7 +57,9 @@ export function benchSelection(groups, options) {
   const fp8 = group.scenario.kv_dtype === "fp8";
   const pool = fp8 ? libraries.filter(row => row.dtype.includes("fp8") || row.dtype.includes("e4m3"))
                    : libraries.length ? libraries : referencePool;
-  const reference = explicit || fastest(pool, mode);
+  const native = group.scenario.M_list
+    ? pool.filter(row => ["cutlass_kGrouped", "flashinfer_cudnn"].includes(row.backend)) : [];
+  const reference = explicit || fastest(native.length ? native : pool, mode);
   return { formats, format, variants, group, rows, modes, mode, candidates, baseline: explicit?.name || "", reference, primary };
 }
 
@@ -95,7 +97,9 @@ function benchmarkDetails(group) {
     const tile = [row.tile?.join("×"), row.cluster?.join("×")].filter(Boolean).join(" / ") || "—";
     const stages = [row.ab_stages && `AB ${row.ab_stages}`, row.acc_stages && `ACC ${row.acc_stages}`,
       row.kv_stages && `KV ${row.kv_stages}`, row.splits > 1 && `Split ${row.splits}`].filter(Boolean).join(" · ") || "—";
-    return [cell(row.name, inputs[row.input_policy] || "", "name"), shape, tile, stages, errorNumber(row.max_abs_error),
+    const layout = [inputs[row.input_policy], row.output_compaction === "index_select" && "含输出压紧"]
+      .filter(Boolean).join(" · ");
+    return [cell(row.name, layout, "name"), shape, tile, stages, errorNumber(row.max_abs_error),
       pct(Number.isFinite(row.relative_l2_error) ? row.relative_l2_error * 100 : null, 3), number(row.cosine_similarity, 7)];
   }), { numeric: [1, 4, 5, 6] });
   const clocks = group.telemetry;
@@ -142,8 +146,9 @@ export function renderBench({ group, rows, mode, reference, primary, variants })
   const focus = primary || fastest(rows, mode);
   const timing = readTiming(focus, mode);
   const ratio = speedup(focus, reference, mode);
+  const pair = mode === "warm_graph_paired" && focus?.paired_vs_grouped?.[reference?.name];
   const baselineHint = reference
-    ? Number.isFinite(ratio) ? reference.name : "选中实现缺少同口径样本"
+    ? Number.isFinite(ratio) ? reference.name + (pair ? " · 95% CI " + pair.ci95.map(v=>number(v,3)).join("–") : "") : "选中实现缺少同口径样本"
     : "当前组没有自动匹配的基线";
   const peak = rate(focus || {}, timing, "dense_fp4_peak_pct");
   const rel = focus?.relative_l2_error;

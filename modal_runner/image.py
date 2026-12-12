@@ -29,7 +29,7 @@ def cuda_image(version):
 
 
 base = cuda_image("13.1.1")
-image = (
+gemm_base = (
     base.add_local_file(
         ROOT / "baselines/cublaslt.cpp", "/opt/lab/cublaslt.cpp", copy=True
     )
@@ -50,7 +50,12 @@ image = (
         "/opt/lab/cutlass_mxfp4.cu -o /opt/lab/libcutlass_mxfp4.so",
         "nm -D --defined-only /opt/lab/libcutlass_mxfp4.so | grep ' T cutlass_mx_create$'",
     )
-    .add_local_python_source("lab", "kernels", "baselines", "modal_runner", "integration")
+)
+sources = ("lab", "kernels", "baselines", "modal_runner", "integration")
+image = gemm_base.add_local_python_source(*sources)
+grouped_app = modal.App("b200-kernel-lab-grouped")
+grouped_base = gemm_base.pip_install("flashinfer-python==0.7.5.post1").run_commands(
+    "python -m pip install --no-deps nvidia-cudnn-frontend==1.35.1 nvidia-cudnn-cu12==9.29.0.40"
 )
 # The SM100 Cake NVFP4 kernels require the CUDA 13.4 PTX assembler.
 attention_image = cuda_image("13.4.3").pip_install(
@@ -63,4 +68,16 @@ gpu = dict(
 
 profile_image = base.add_local_python_source(
     "lab", "kernels", "baselines", "modal_runner", "integration"
+)
+
+grouped_image = (
+    grouped_base.add_local_file(
+        ROOT / "baselines/cutlass_grouped.cu", "/opt/lab/cutlass_grouped.cu", copy=True
+    ).run_commands(
+        "nvcc -std=c++17 -O3 -arch=sm_100a --expt-relaxed-constexpr -shared -Xcompiler=-fPIC "
+        "-I/opt/lab/cutlass/include -I/opt/lab/cutlass/tools/util/include "
+        "/opt/lab/cutlass_grouped.cu -o /opt/lab/libgrouped.so",
+        "for symbol in grouped_create grouped_run grouped_error grouped_destroy; do "
+        "nm -D --defined-only /opt/lab/libgrouped.so | grep \" T $symbol$\" || exit 1; done",
+    ).add_local_python_source(*sources)
 )

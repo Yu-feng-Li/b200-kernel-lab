@@ -38,9 +38,10 @@ python scripts/report_nvfp4.py "artifacts/<run_id>" --warm --check-tuned
 python run.py bench --op gemm --kernel kernels/gemm/dense.py \
   --scenario G3,G5 --format all --timing single --baseline CUTLASS --baseline cuBLASLt
 
-# 8 专家 Grouped FP4 GEMM
+# 8 专家 Grouped FP4 GEMM，默认同时测 CUTLASS、FlashInfer/cuDNN 和逐专家循环
+# 仅测原生分组库可追加 --baseline Grouped
 python run.py bench --op gemm --kernel integration/grouped.py \
-  --scenario G7 --format nvfp4 --timing graph --baseline 'expert loop'
+  --scenario G7 --format all --timing graph --candidate '128x192 CLC input order'
 
 # 同精度 FP8 Indexer、MLA 与 CUDA Graph 单层
 python run.py bench --op attn --kernel kernels/attention/indexer_fp8.py --scenario A4,A4_long --dist all --timing graph --baseline 'Paged MQA FP8'

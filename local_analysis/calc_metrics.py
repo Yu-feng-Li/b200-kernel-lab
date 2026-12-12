@@ -136,6 +136,14 @@ def summarize(groups):
             )
             if "M" in case and row["dtype"] in ("mxfp4", "nvfp4"):
                 row["dense_fp4_peak_pct"] = 100 * row["tflops"] / B200_DENSE_FP4_TFLOPS
+        if "M_list" in case:
+            for row in rows:
+                if row["kind"] in ("研发", "对照实现") and "warm_graph_paired" in row.get("timing_modes", {}):
+                    row["paired_vs_grouped"] = {
+                        other["name"]: paired_interval(row, other) for other in rows
+                        if other.get("backend") in ("cutlass_kGrouped", "flashinfer_cudnn")
+                        and other["dtype"] == row["dtype"]
+                    }
         tuned = next((r for r in rows if "screen" in r), None)
         if tuned:
             for row in rows:

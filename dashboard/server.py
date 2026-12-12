@@ -76,6 +76,7 @@ def runs():
     }
     # Prefer the tuned runs when present. The public archive also works offline.
     for batch, scenes in (
+        ("20261212T035326Z_gemm_grouped_bc72a883", ("G7",)),
         ("20261212T022032Z_gemm_dense_99d1e4fa", ("G1", "G2", "G3", "G4", "G6")),
         ("20261212T025437Z_gemm_g5_compare_24d1587e", ("G5",)),
     ):

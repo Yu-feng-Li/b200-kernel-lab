@@ -1,0 +1,10 @@
+{
+  "torch": "2.9.1",
+  "triton": "3.5.1",
+  "nvidia-cutlass-dsl": "4.8.1",
+  "cuda-bindings": "13.5.1",
+  "flashinfer-python": "0.7.5.post1",
+  "nvidia-cudnn-frontend": "1.35.1",
+  "nvidia-cudnn-cu12": "9.29.0.40",
+  "cublaslt_version": 130201
+}

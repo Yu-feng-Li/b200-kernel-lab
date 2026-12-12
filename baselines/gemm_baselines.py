@@ -298,9 +298,15 @@ BASELINES = [
 
 def baselines_for(case):
     if "M_list" in case:
-        if case["dtype"] == "nvfp4":
-            return [("cuBLASLt NVFP4 · expert loop", "闭源库", "nvfp4", grouped_loop_nvfp4)]
-        return [("CUTLASS MXFP4 · expert loop", "开源", "mxfp4", grouped_loop_mxfp4)]
+        from baselines.grouped_fp4 import cutlass_grouped, flashinfer_grouped
+        dtype = case["dtype"]
+        loop = (("cuBLASLt NVFP4 · expert loop", "闭源库", dtype, grouped_loop_nvfp4)
+                if dtype == "nvfp4" else ("CUTLASS MXFP4 · expert loop", "开源", dtype, grouped_loop_mxfp4))
+        return [
+            (f"CUTLASS Grouped {dtype.upper()}", "开源", dtype, cutlass_grouped),
+            (f"FlashInfer Grouped {dtype.upper()} · cuDNN", "闭源库", dtype, flashinfer_grouped),
+            loop,
+        ]
     if case["dtype"] == "nvfp4":
         return [("cuBLASLt NVFP4", "闭源库", "nvfp4", cublaslt_nvfp4)]
     if case["M"] >= 1024:

@@ -95,6 +95,7 @@ def build(case, inputs, output_dir, *, tile_n=192, clc=True, lpt=True, swizzle=1
     launch = bind(tensors, inputs.out, buffer)
     launch.layout = dict(
         experts=len(rows), expert_rows=rows, problem_order=order,
+        m_storage=padded_rows * len(rows), input_policy="prepacked",
         tile=[TILE_M, tile_n, 256], ab_stages=kernel.num_ab_stage, acc_stages=kernel.num_acc_stage,
         tiles=len(rows) * (padded_rows // TILE_M) * ((n + tile_n - 1) // tile_n),
         scheduler="clc" if clc else "static_persistent", output_compaction="index_select",
