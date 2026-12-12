@@ -14,6 +14,41 @@ from modal_runner.timing import distinct_inputs, measure
 from modal_runner.worker import initialize, load_kernel, prepare, verify
 
 
+def screen_lt(launch, x, ref, policy, path):
+    """Capture validated algorithms separately. Only replays enter the interleaved screen."""
+    from statistics import median
+    import torch
+    from lab.errors import Unavailable
+    from modal_runner.timing import capture_sequence, event_samples, warm_graph_replays
+
+    rows, valid, graphs = [], [], []
+    repeats = 32
+    for rank in range(1, launch.layout["returned"] + 1):
+        row = dict(rank=rank)
+        rows.append(row)
+        try:
+            row.update(launch.select(rank))
+            x.out.fill_(float("nan"))
+            row["max_abs_error"] = verify(launch(), ref, "gemm")
+            graphs.append(capture_sequence(torch, (launch,) * repeats))
+            valid.append(row)
+        except (Unavailable, ValidationFailure, RuntimeError) as exc:
+            row["reason"] = str(exc)
+            torch.cuda.synchronize()
+    save_json(path, rows)
+    if not valid:
+        raise Unavailable(f"No validated heuristic, see {path.name}")
+    replays = [graph.replay for graph in graphs]
+    warm_graph_replays(torch, replays)
+    groups = event_samples(torch, [(r,) for r in replays], dict(policy, samples=15, seed=73), prime=replays)
+    for row, samples in zip(valid, groups):
+        row["samples_us"] = [v / repeats for v in samples]
+    winner = min(valid, key=lambda r: median(r["samples_us"]))
+    launch.select(winner["rank"])
+    launch.layout.update(screen=rows, screen_repeats=repeats)
+    save_json(path, rows)
+
+
 def benchmark(folder, plan):
     import torch
 
@@ -66,7 +101,20 @@ def benchmark(folder, plan):
                 label = re.sub(r"[^a-zA-Z0-9_-]", "-", name)
                 operands = inputs if getattr(build, "compact_inputs", False) else padded
                 binary_dir = folder / "binaries" / case["id"] / dtype / label
-                launch = build(case, operands, binary_dir)
+                if plan.get("tune_lt") and name == "cuBLASLt NVFP4":
+                    from baselines.gemm_baselines import cublaslt
+                    operands = inputs
+                    try:
+                        launch = cublaslt(case, operands, binary_dir, bits=4, limit=32)
+                    except Unavailable as exc:
+                        if inputs.k_storage == padded.k_storage:
+                            raise
+                        skipped.append(dict(name=name + " compact", reason=str(exc)))
+                        operands = padded
+                        launch = cublaslt(case, operands, binary_dir, bits=4, limit=32)
+                    screen_lt(launch, operands, ref, policy, folder / (case["id"] + "_screen.json"))
+                else:
+                    launch = build(case, operands, binary_dir)
                 if op == "gemm":
                     inputs.out.fill_(float("nan"))
                 validation = getattr(launch, "validation", {})
@@ -220,18 +268,53 @@ def probe_layouts(folder, plan):
 
 
 def capture_after_bench(folder, plan, source):
-    if plan.get("ncu_after"):
-        from modal_runner.remote_profile import capture, case_profile
+    from modal_runner.remote_profile import capture, case_profile
 
-        ncu_plan = dict(plan, tools=["ncu"], profile_baselines=[dict(dtype="nvfp4", name="cuBLASLt NVFP4")])
-        for case in plan["scenarios"]:
-            if case["id"] in plan["ncu_after"]:
-                target, child = case_profile(folder, ncu_plan, source, case)
-                capture(target, "ncu", child)
+    results = {r["scenario"]["id"]: r for r in read_json(folder / "bench.json")}
+    errors = []
+    for case in plan["scenarios"]:
+        key = case["id"]
+        tools = [t for t in ("ncu", "iket") if key in plan.get(t + "_after", [])]
+        if not tools:
+            continue
+        rows = {r["name"]: r for r in results[key]["implementations"]}
+        if plan["kernel"] not in rows:
+            errors.append(key + ": primary failed")
+            continue
+        config = dict(plan, tools=tools)
+        if "ncu" in tools:
+            label = "cuBLASLt NVFP4"
+            if label in rows:
+                config["profile_baselines"] = [dict(dtype="nvfp4", name=label)]
+                if plan.get("tune_lt"):
+                    config["selected_lt"] = {k: rows[label][k] for k in
+                                             ("heuristic_rank", "algo_id", "workspace_bytes", "k_storage")}
+            else:
+                errors.append(key + ": missing cuBLASLt")
+        target, child = case_profile(folder, config, source, case)
+        for tool in tools:
+            print(f"{key}: {tool}", flush=True)
+            try:
+                capture(target, tool, child)
+            except Exception as exc:
+                errors.append(f"{key} {tool}: {exc}")
+    if errors:
+        raise RuntimeError(" / ".join(errors))
 
 
 def regression_batch(folder, plan, source):
     """Preserve other cases and profiles if a holdout poisons its CUDA context."""
+    if plan.get("tune_lt") or plan.get("iket_after"):
+        benchmark(folder, plan)
+        volume.commit()
+        capture_after_bench(folder, plan, source)
+        if plan.get("tune_lt"):
+            for group in read_json(folder / "bench.json"):
+                measured = {row["name"] for row in group["implementations"]
+                            if row.get("timing_modes", {}).get("warm_graph_paired", {}).get("samples_us")}
+                if not {plan["kernel"], "cuBLASLt NVFP4"} <= measured:
+                    raise RuntimeError(f"{group['scenario']['id']}: incomplete tuned pair, see bench.json")
+        return
     if not plan.get("ncu_after"):
         benchmark(folder, plan)
         return

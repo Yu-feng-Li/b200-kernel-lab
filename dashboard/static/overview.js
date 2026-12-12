@@ -20,7 +20,7 @@ export async function renderOverview({records,cases,sceneKey,sceneNames,hasView,
         ? s.kv_dtype==="fp8" && (s.distribution || "packed")===(["A3_fp8","A3_long"].includes(scene)?"gaussian":"packed")
         : s.dtype==="nvfp4");
       if(!g) return row;
-      for(const mode of [scene.startsWith("A4") ? "cold_slots" : scene.startsWith("A") ? "warm_graph_paired" : "warm_graph"]){
+      for(const mode of [scene.startsWith("A4") ? "cold_slots" : (run.plan.tune_lt || scene.startsWith("A")) ? "warm_graph_paired" : "warm_graph"]){
         const config=benchSelection([g],{timing:mode});
         if (config.mode!==mode || !config.reference || !config.primary) continue;
         const ratio=speedup(config.primary,config.reference,mode);
@@ -50,10 +50,10 @@ export async function renderOverview({records,cases,sceneKey,sceneNames,hasView,
   panel.innerHTML='<div class="kpis">'+[
     kpi("冻结通过场景",String(valid.length)," / "+scenes.length,"同批次、同精度对照"),
     kpi("FP4 最高倍率",number(Math.max(...fp4.map(r=>r.ratio)),3),"×","Dense 与 Grouped"),
-    kpi("FP4 峰值吞吐",number(peak,0),"TFLOP/s","冻结 NVFP4 · 热 Graph"),
+    kpi("FP4 峰值吞吐",number(peak,0),"TFLOP/s","NVFP4 · 各场景所示口径"),
     '<div class="kpi"><span class="kpi-label">FP8 MLA · 配对热 Graph</span><div class="mla-ratios">'+mla.map((value,i)=>'<div><strong>'+esc(value)+'</strong><small>'+["短序列","长序列","单层"][i]+'</small></div>').join("")+'</div></div>',
   ].join("")+'</div>'+card("相对基线倍率","库或对照延迟 ÷ 主实现延迟 · 1× 为持平",chartBox("overview-chart","场景相对基线倍率"))+
-    card("场景状态","冻结验收批次 · Indexer 冷轮转，MLA 配对热 Graph，GEMM 热 Graph。",table(
+    card("场景状态","冻结验收批次 · Indexer 冷轮转，MLA 配对热 Graph，选优 GEMM 配对热 Graph，历史 GEMM 热 Graph。",table(
       ["分组","场景","状态","主实现 / 对照","计时口径","自研 / 库（µs）","倍率","视图"],rows.map(r=>{
         const jump=links(r,"bench");
         return [groups.find(([,entries])=>Object.hasOwn(entries,r.scene))[0],{html:jump?'<a href="'+jump+'">'+esc(r.scene)+'</a>':esc(r.scene)},r.error?"读取失败":!r.record?"无实测":!r.ratio?"缺少同口径对照":r.record.state==="passed"?"通过":"已归档",

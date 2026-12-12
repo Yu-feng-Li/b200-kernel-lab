@@ -1,6 +1,7 @@
 """Analyze real CUDA Event samples and logical workload sizes."""
 
 import math
+import random
 from pathlib import Path
 from statistics import mean, median, pstdev, quantiles
 
@@ -85,11 +86,44 @@ def effective_bytes(case, dtype):
     return qk + 2 * b * (hk * kv * dv + hq * q * dv)
 
 
+def screen_winners(rows):
+    """Prefixes use original heuristic ranks, including rejected candidates."""
+    valid = [r for r in rows if r.get("samples_us") and not r.get("reason")]
+    for row in valid:
+        row.update(latency_statistics(row["samples_us"]))
+    result = {}
+    for limit in (1, 8, 32):
+        best = min((r for r in valid if r["rank"] <= limit), key=lambda r: r["median_us"], default=None)
+        result[str(limit)] = {k: best[k] for k in ("rank", "median_us")} if best else None
+    return result
+
+
+def paired_interval(custom, library):
+    """Resample whole interleaved rounds, retaining the ratio-of-medians estimator."""
+    a, b = (row.get("timing_modes", {}).get("warm_graph_paired", {}) for row in (custom, library))
+    x, y = a.get("samples_us", []), b.get("samples_us", [])
+    if (len(x) < 2 or len(x) != len(y) or a.get("protocol") != "paired_steady_v3"
+            or b.get("protocol") != a["protocol"] or not a.get("launches_per_sample")
+            or a["launches_per_sample"] != b.get("launches_per_sample")):
+        return None
+    rng = random.Random(41)
+    ratios = []
+    for _ in range(4000):
+        ix = rng.choices(range(len(x)), k=len(x))
+        ratios.append(median(y[i] for i in ix) / median(x[i] for i in ix))
+    bounds = quantiles(ratios, n=40, method="inclusive")
+    return dict(speedup=median(y) / median(x), ci95=[bounds[0], bounds[-1]], rounds=len(x))
+
+
 def summarize(groups):
     for group in groups:
         case = group["scenario"]
         rows = group["implementations"]
         for row in rows:
+            if "screen" in row:
+                row["prefix_winners"] = screen_winners(row["screen"])
+                if row["prefix_winners"]["32"]["rank"] != row["heuristic_rank"]:
+                    raise ValueError("Selected rank does not match the screen")
             row.update(latency_statistics(row["samples_us"]))
             for mode in row.get("timing_modes", {}).values():
                 if "samples_us" in mode:
@@ -102,6 +136,15 @@ def summarize(groups):
             )
             if "M" in case and row["dtype"] in ("mxfp4", "nvfp4"):
                 row["dense_fp4_peak_pct"] = 100 * row["tflops"] / B200_DENSE_FP4_TFLOPS
+        tuned = next((r for r in rows if "screen" in r), None)
+        if tuned:
+            for row in rows:
+                if row["kind"] == "研发":
+                    row["paired_vs_tuned"] = paired_interval(row, tuned)
+                    row["paired_vs_candidates"] = {
+                        other["name"]: paired_interval(row, other) for other in rows
+                        if other["kind"] == "对照实现" and other["dtype"] == row["dtype"]
+                    }
         baselines = [row for row in rows if row["kind"] != "研发"]
         for row in rows:
             row["speedups"] = {

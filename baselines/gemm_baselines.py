@@ -71,7 +71,7 @@ def torch_bf16(case, x, output_dir):
     return launch
 
 
-def cublaslt(case, x, output_dir, bits=16):
+def cublaslt(case, x, output_dir, bits=16, limit=1):
     import torch
 
     lib = ct.CDLL("/opt/lab/libcublaslt_lab.so")
@@ -85,7 +85,10 @@ def cublaslt(case, x, output_dir, bits=16):
         ptr,
         ptr,
         size,
+        integer,
     ]
+    lib.lt_count.argtypes = [ptr]
+    lib.lt_select.argtypes = [ptr, integer, ct.POINTER(size), ct.POINTER(integer)]
     lib.lt_create.restype = ptr
     lib.lt_error.restype = ct.c_char_p
     lib.lt_bind.argtypes = [integer, ptr, ptr]
@@ -119,7 +122,7 @@ def cublaslt(case, x, output_dir, bits=16):
         bits,
         sa.data_ptr() if sa is not None else None,
         sb.data_ptr() if sb is not None else None,
-        workspace.numel(),
+        workspace.numel(), limit,
     )
     if plan is None:
         raise Unavailable(lib.lt_error().decode())
@@ -167,6 +170,20 @@ def cublaslt(case, x, output_dir, bits=16):
     launch.layout = dict(logical_shape=[case[k] for k in ("M", "N", "K")],
                          physical_shape=[x.m_storage, case["N"], x.k_storage],
                          backend="cuBLASLt", scheduler="library", epilogue="BF16")
+
+    def select(rank):
+        required, algo = size(), integer()
+        status = lib.lt_select(plan, rank - 1, ct.byref(required), ct.byref(algo))
+        if status:
+            raise Unavailable(f"heuristic #{rank}: cuBLASLt status {status}")
+        launch.layout.update(heuristic_rank=rank, algo_id=algo.value, workspace_bytes=required.value)
+        return dict(rank=rank, algo_id=algo.value, workspace_bytes=required.value)
+
+    launch.select = select
+    launch.layout.update(requested=limit, returned=lib.lt_count(plan), workspace_limit=workspace.numel(),
+                         k_storage=x.k_storage)
+    if limit == 1:
+        select(1)
     return launch
 
 

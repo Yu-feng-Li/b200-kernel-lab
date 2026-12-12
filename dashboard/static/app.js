@@ -6,7 +6,7 @@ import { actionName, renderNcu, renderIket, compareHistory } from "./profiles.js
 const families = [
   ["GEMM", {
     G1: "小 M MoE Decode", G2: "TP4 MoE Down", G3: "MoE Gate / Up Prefill", G4: "宽 N 投影",
-    G5: "Dense FP4 峰值测试", G6: "窄投影 Split-K", G7: "变长专家 Grouped GEMM",
+    G5: "Dense FP4 峰值测试", G6: "Q 下投影", G7: "变长专家 Grouped GEMM",
   }],
   ["GEMM Decode 泛化", Object.fromEntries(["D1","D8","D32","D64","H4","H48","H96"].map(key=>[key,"解码泛化 · M="+key.slice(1)]))],
   ["Attention FP8", {
@@ -213,7 +213,7 @@ function renderRun(record, run, focusOption) {
     ? (run.bench_metrics || []).filter(({ scenario }) => sceneKey(scenario) === state.scene) : [];
   const accepted = record.accepted_scenes.includes(state.scene);
   const timing = state.timing || (accepted ? state.scene.startsWith("A4") ? "cold_slots" :
-    state.scene.startsWith("A") ? "warm_graph_paired" : "warm_graph" : "");
+    (run.plan.tune_lt || state.scene.startsWith("A")) ? "warm_graph_paired" : "warm_graph" : "");
   const config = groups.length ? benchSelection(groups, {...state,timing}) : null;
   if (config) {
     Object.assign(state, {

@@ -38,6 +38,10 @@ def parser():
             help="GEMM 输入格式。bench 的 all 在同批运行两种格式。",
         )
         if name == "bench":
+            cmd.add_argument("--samples", type=int, default=25, help="各计时模式的测量轮数，默认 25")
+            cmd.add_argument("--tune-lt", action="store_true",
+                             help="NVFP4 dense: 校验并实测前 32 个 cuBLASLt 候选，再独立复测")
+            cmd.add_argument("--iket-after", metavar="SCENARIOS", help="同 worker 采集自研 IKET")
             cmd.add_argument("--ncu-after", metavar="SCENARIOS",
                              help="在同一 NVFP4 GEMM worker 内采集指定场景及 cuBLASLt 对照")
             cmd.add_argument(
@@ -124,6 +128,8 @@ def main():
         cases = scenarios(args.op, args.scenario)
     except ValueError as exc:
         cli.error(str(exc))
+    if getattr(args, "samples", 25) < 2:
+        cli.error("--samples requires at least 2 rounds")
     if args.op != "gemm" and args.format:
         cli.error("--format 仅适用于 GEMM")
     if args.dist != "packed":
@@ -168,12 +174,28 @@ def main():
         benchmark_policy=dict(
             seed=41,
             warmup=4,
-            samples=25,
+            samples=getattr(args, "samples", 25),
             l2_flush_bytes=192 * 1024**2,
             order="shuffled_interleaved",
             timing=getattr(args, "timing", "single"),
         ),
     )
+    if getattr(args, "tune_lt", False):
+        if (args.op != "gemm" or args.format != "nvfp4" or args.timing != "graph"
+                or any("M_list" in c for c in cases)
+                or (args.baseline and not any(b.lower() in "cublaslt nvfp4" for b in args.baseline))):
+            cli.error("--tune-lt requires dense NVFP4 GEMM, --timing graph and cuBLASLt")
+        plan["tune_lt"] = True
+    if getattr(args, "iket_after", None):
+        if args.op != "gemm" or args.format != "nvfp4":
+            cli.error("--iket-after requires NVFP4 GEMM")
+        try:
+            ids = [c["id"] for c in scenarios("gemm", args.iket_after)]
+        except ValueError as exc:
+            cli.error(str(exc))
+        if not set(ids).issubset(c["id"] for c in cases):
+            cli.error("--iket-after must be included in --scenario")
+        plan["iket_after"] = ids
     if getattr(args, "ncu_after", None):
         if args.op != "gemm" or args.format != "nvfp4":
             cli.error("--ncu-after requires --op gemm --format nvfp4")

@@ -4,12 +4,41 @@
 
 ## 范围与现状
 
-- **Dense FP4 GEMM**（[kernels/gemm/dense.py](kernels/gemm/dense.py)）：统一支持 NVFP4 与 MXFP4。NVFP4 在 6 个主场景（G1–G6）和 7 个额外 Decode 形状（M = 1–96）上通过冷态与热 CUDA Graph 验收（**1.015×–1.230×** cuBLASLt NVFP4；交错热 Graph 下最低的 G3 为 0.993×–0.997×）；MXFP4 在 G5 达到 **6,860 TFLOP/s**（标称 9,000 TFLOP/s 的 76.2%）。
+- **Dense NVFP4**（[实现](kernels/gemm/dense.py)）：按 [DeepSeek V4.1 Flash 配置](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/config.json) 构造五个投影形状。G1/G2 为专家下投影，G2 假设 TP4 切分 K。G3 合并 gate/up，N 为 2 × 2304。G4 / G6 为 Q 上投影和下投影，使用 rank 1280。M 为假设的 token 数，NVFP4 是实验格式，未复现整模型量化或推理吞吐。
 - **Grouped FP4 GEMM**（[kernels/gemm/grouped.py](kernels/gemm/grouped.py)）：面向 8 专家非均匀 MoE Decode，采用 Batched TMA 与 CLC 调度，在热 Graph 下为逐专家 cuBLASLt 循环的 **2.381×**。
-- **FP8 稀疏 MLA 解码**（[kernels/attention/](kernels/attention/)、[integration/fp8_layer.py](integration/fp8_layer.py)）：全线采用严格同精度 E4M3 对标 FlashInfer 官方栈——16K/64K 稀疏 Indexer 为 **1.046× / 0.979×**（热 Graph 下均反超）；吸收态共享 latent MLA 在 K=512 达到 **1.321×**，在 K=4096 通过真 `M=64` 双面板叠放与 `Split-KV=2` 降至 **48.012 µs**（配对热 Graph **0.997×**，冷态与串行热 Graph 反超 FlashInfer FP8）；单层端到端 CUDA Graph 消除独立 gather 后达到 **1.001×**（53.248 vs 53.296 µs）。[设计笔记与单循环节剖析](docs/kernel_notes/02_indexer_v3_and_mla_v5.md)
+- **FP8 稀疏 MLA 解码**（[kernels/attention/](kernels/attention/)、[integration/fp8_layer.py](integration/fp8_layer.py)）：对标 FlashInfer FP8。Indexer 16K / 64K 冷轮转为 **1.046× / 0.979×**。Gaussian 输入下，配对热 Graph 的共享 latent MLA 在 K=512 达到 **1.321×**，K=4096 和单层解码与库基本持平。[设计笔记与单循环节剖析](docs/kernel_notes/02_indexer_v3_and_mla_v5.md)
 - **评测与分层约束**：全部实现先过数值校验再计时，支持无 GPU 离线复核与本地看板；全仓库通过静态 AST 测试（[tests/test_architecture.py](tests/test_architecture.py)）强制保持单向依赖、零历史版本套娃引用与零客户端 CUDA 导入。
 
-## 基准结果
+## NVFP4 核心结果
+
+固定 32 MiB workspace，请求最多 32 个 cuBLASLt 启发式候选。各候选先对照 FP32 参考，再交错测量 15 轮，每轮 32 次热 Graph 内调用。按原始排名分别统计前 1、8、32 项中的最快有效候选。最终只用前 32 项的胜者和自研实现另测 25 轮，置信区间按轮配对重采样，仅反映本次运行内的波动。
+
+| 场景 | 逻辑 M × N × K | 有效候选 | 自研 µs | cuBLASLt µs | 配对倍率 [95% CI] |
+|---|---|---:|---:|---:|---:|
+| G1 | 16 × 5120 × 2304 | 1 | 2.858 | 3.286 | 1.150× [1.150, 1.151] |
+| G2 | 128 × 5120 × 576 | 1 | 2.603 | 2.859 | 1.098× [1.098, 1.098] |
+| G3 | 4096 × 4608 × 5120 | 3 | 37.423 | 37.021 | 0.989× [0.985, 0.990] |
+| G4 | 2048 × 32768 × 1280 | 8 | 45.670 | 50.582 | 1.108× [1.103, 1.108] |
+| G6 | 16 × 1280 × 5120 | 1 | 4.149 | 5.093 | 1.228× [1.221, 1.228] |
+
+单卡 B200，cuBLASLt 130201，批次 `20261212T022032Z_gemm_dense_99d1e4fa`。倍率为库耗时除以自研耗时。五个场景均由第 1 个候选胜出，前 8 项已覆盖全部返回结果。G1 / G6 的输入按 32 行分配，逻辑 M 为 16。G2 双方均使用 K=576。G3 本次配对比库慢约 1%。
+
+G4 在相同 rank 1280 下测试了 12 个变体。同批配对中，改用静态 2-CTA 调度、K 循环展开 5 次和 32 列非重叠写回后，中位耗时从 58.47 降到 48.49 µs。上表为选定配置后独立运行的结果。
+
+### G5 · NVFP4 Dense GEMM 压力测试
+
+8192 × 8192 × 16384，FP32 累加、BF16 写回。两次独立测试各交错采样 101 轮。cuBLASLt 每次返回 7 个有效候选，均选中第 2 个。表中为配对热 Graph 中位数，倍率为对照延迟除以新版延迟。
+
+| 批次 | 新版 µs | 原版 µs | cuBLASLt µs | 相对原版 | 相对 cuBLASLt |
+|---|---:|---:|---:|---:|---:|
+| 复测 1 | 419.776 | 428.016 | 432.640 | 1.020× | 1.031× |
+| 复测 2 | 410.592 | 418.304 | 421.888 | 1.019× | 1.028× |
+
+冷缓存单次中位吞吐为 6,222–6,279 TFLOPS。上述结果仅用于大矩阵压力测试，独立于五个模型投影形状。[写回消融、NCU 与 IKET](docs/kernel_notes/01_fp4_gemm_and_grouped.md)
+
+## 附录 · 历史基准与 Attention
+
+历史 Dense 表中的 cuBLASLt 使用默认首选算法，G4 / G6 使用旧 rank 1024。G5 为峰值压力测试，额外 Decode 形状仅作回归。G7 比较逐专家调用，未对标原生 Grouped 库。
 
 单张 B200，固定种子合成输入。每行严格匹配同一批次、逻辑形状、格式与计时口径。倍率为 `库延迟 / 自研延迟`（大于 1.000× 表示自研耗时更短）。下表由 [scripts/build_readme_tables.py](scripts/build_readme_tables.py) 生成并通过 `--check` 防止文档漂移。
 
@@ -82,7 +111,7 @@ Layer 0 (共享契约，零 CUDA)    lab/               (异常定义 · 场景�
 
 ### 离线复核与本地看板（无需 GPU）
 
-需要 Python 3.11+。仓库已附带表格和笔记引用的轻量指标摘要与元数据，安装客户端依赖后即可离线复核并启动看板：
+需要 Python 3.11+。GitHub 附带历史验收批次的轻量摘要，以下离线检查覆盖历史表格和性能门槛。新批次的原始数据及源码快照保存在本地 `artifacts/<run_id>/`，可按下方命令重新测量。看板优先展示本地已有的选优复测，缺少对应批次时回退到历史结果。
 
 ```bash
 python -m pip install -e .
@@ -100,11 +129,15 @@ python run.py ui   # http://127.0.0.1:8765/
 以下命令会提交远程 Modal B200 作业，产物及源码快照回传至 `artifacts/<run_id>/`：
 
 ```bash
-# NVFP4 Dense GEMM 全场景 + 7 Holdouts + 同批三场景 NCU
-python run.py bench --op gemm --kernel kernels/gemm/dense.py \
-  --scenario G1,G2,G3,G4,G5,G6,D1,D8,D32,D64,H4,H48,H96 --format nvfp4 \
-  --baseline cuBLASLt --timing graph --ncu-after G2,G3,G6
-python scripts/report_nvfp4.py "artifacts/<run_id>" --check-warm
+# 五个投影共用一个 B200 worker，NCU 对比胜者，IKET 采集自研流水线
+python run.py bench --op gemm --scenario G1,G2,G3,G4,G6 --format nvfp4 \
+  --baseline cuBLASLt --timing graph --tune-lt --ncu-after G1,G2,G3,G4,G6 --iket-after G3,G4,G6
+python scripts/report_nvfp4.py "artifacts/<run_id>" --warm --check-tuned
+
+# G5 NVFP4 独立复测，原版、新版和选优后的库各采样 101 轮
+python run.py bench --op gemm --kernel modal_runner/suites/g5_compare.py --scenario G5 --format nvfp4 --baseline cuBLASLt \
+  --timing graph --tune-lt --samples 101 --ncu-after G5 --iket-after G5
+python scripts/report_nvfp4.py "artifacts/<run_id>" --warm --check-tuned
 
 # MXFP4 / NVFP4 大矩阵对照 CUTLASS 与 cuBLASLt
 python run.py bench --op gemm --kernel kernels/gemm/dense.py \
@@ -122,6 +155,8 @@ python run.py profile --op attn --kernel kernels/attention/mla_fp8.py --scenario
 ```
 
 ## 评测协议与口径
+
+**频率控制**　本次 Modal B200 使用动态频率。2026-12-12 的独立权限测试中，即使容器 UID 为 0，`nvidia-smi -lgc 1500,1500` 仍返回权限错误，NCU 的 `--clock-control base` 也未能锁频。项目以 `--clock-control none` 采集 NCU，性能比较优先采用同批配对热 Graph。冷态测量前后的频率快照不能代表整个测试期间的平均频率。[实测条件与限制](docs/kernel_notes/01_fp4_gemm_and_grouped.md)
 
 - **计时模式**（[modal_runner/timing.py](modal_runner/timing.py)、[local_analysis/calc_metrics.py](local_analysis/calc_metrics.py)）：
   - `cold_single`：每次测量前冲刷 192 MB L2 缓存，记录单次启动耗时。

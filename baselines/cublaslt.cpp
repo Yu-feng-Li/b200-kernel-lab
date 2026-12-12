@@ -39,7 +39,8 @@ struct Plan {
     cublasLtMatmulDesc_t op{};
     cublasLtMatrixLayout_t w{}, x{}, out{};
     cublasLtMatmulPreference_t preference{};
-    cublasLtMatmulHeuristicResult_t choice{};
+    cublasLtMatmulHeuristicResult_t choices[32]{};
+    int count{}, selected{};
     ~Plan() {
         if (preference) cublasLtMatmulPreferenceDestroy(preference);
         if (w) cublasLtMatrixLayoutDestroy(w);
@@ -55,7 +56,7 @@ extern "C" {
 const char* lt_error() { return error.c_str(); }
 
 Plan* lt_create(int m, int n, int k, int stride, int format,
-                const void* sx, const void* sw, size_t workspace) {
+                const void* sx, const void* sw, size_t workspace, int limit) {
     try {
         auto p = std::make_unique<Plan>();
         check(cublasLtCreate(&p->handle));
@@ -67,15 +68,29 @@ Plan* lt_create(int m, int n, int k, int stride, int format,
         check(cublasLtMatmulPreferenceCreate(&p->preference));
         check(cublasLtMatmulPreferenceSetAttribute(p->preference,
             CUBLASLT_MATMUL_PREF_MAX_WORKSPACE_BYTES, &workspace, sizeof(workspace)));
-        int count = 0;
+        if (limit < 1 || limit > 32) throw std::runtime_error("Invalid heuristic limit");
         check(cublasLtMatmulAlgoGetHeuristic(p->handle, p->op, p->w, p->x, p->out,
-            p->out, p->preference, 1, &p->choice, &count));
-        if (!count) throw std::runtime_error("cuBLASLt 未返回匹配算法");
+            p->out, p->preference, limit, p->choices, &p->count));
+        if (!p->count) throw std::runtime_error("cuBLASLt 未返回匹配算法");
         return p.release();
     } catch (const std::exception& exc) {
         error = exc.what();
         return nullptr;
     }
+}
+
+int lt_count(Plan* p) { return p->count; }
+
+int lt_select(Plan* p, int index, size_t* bytes, int* id) {
+    if (index < 0 || index >= p->count) return CUBLAS_STATUS_INVALID_VALUE;
+    const auto& result = p->choices[index];
+    if (result.state != CUBLAS_STATUS_SUCCESS) return result.state;
+    *bytes = result.workspaceSize;
+    size_t written = 0;
+    auto status = cublasLtMatmulAlgoConfigGetAttribute(
+        &result.algo, CUBLASLT_ALGO_CONFIG_ID, id, sizeof(*id), &written);
+    if (status == CUBLAS_STATUS_SUCCESS) p->selected = index;
+    return status;
 }
 
 void lt_destroy(Plan* plan) { delete plan; }
@@ -95,7 +110,7 @@ int lt_run(Plan* p, cublasLtMatmulDesc_t op, const void* x, const void* w, void*
            size_t bytes, cudaStream_t stream) {
     float alpha = 1, beta = 0;
     return cublasLtMatmul(p->handle, op ? op : p->op, &alpha, w, p->w, x, p->x, &beta,
-                          out, p->out, out, p->out, &p->choice.algo,
+                          out, p->out, out, p->out, &p->choices[p->selected].algo,
                           workspace, bytes, stream);
 }
 }

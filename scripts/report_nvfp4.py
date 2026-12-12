@@ -30,6 +30,89 @@ def number(value):
     return "—" if value is None else f"{value:.3f}"
 
 
+def tuned_errors(folder):
+    """Check coverage and provenance independently of whether a kernel won."""
+    plan = read(folder / "plan.json")
+    if not plan.get("tune_lt") or read(folder / "status.json")["state"] != "passed":
+        return ["Expected a completed --tune-lt run"]
+    errors = []
+    groups = read(folder / "bench_metrics.json")
+    if [g["scenario"] for g in groups] != plan["scenarios"]:
+        errors.append("Incomplete or mismatched scenario list")
+    for group in groups:
+        key = group["scenario"]["id"]
+        rows = {r["name"]: r for r in group["implementations"]}
+        primary = rows.get(plan["kernel"], {})
+        lib = rows.get("cuBLASLt NVFP4", {})
+        screen = lib.get("screen", [])
+        if (not screen or lib.get("requested") != 32 or lib.get("returned") != len(screen)
+                or [r["rank"] for r in screen] != list(range(1, len(screen) + 1))
+                or any(not r.get("reason") and ("max_abs_error" not in r or not r.get("samples_us"))
+                       for r in screen)):
+            errors.append(f"{key}: incomplete screen")
+        if (not primary.get("paired_vs_tuned")
+                or any(r.get("dtype") != "nvfp4" or "max_abs_error" not in r
+                       or len(timings(r).get("warm_graph_paired", {}).get("samples_us", []))
+                       != plan["benchmark_policy"]["samples"] for r in (primary, lib))):
+            errors.append(f"{key}: missing paired measurement")
+        profile = folder / "profiles" / key
+        if key in plan.get("ncu_after", []):
+            path = profile / "ncu_metrics.json"
+            subjects = profile / "ncu_subjects.json"
+            if (not path.exists() or len(read(path)["actions"]) < 2 or not subjects.exists()
+                    or not any(s["name"] == "cuBLASLt NVFP4" and all(
+                        s["layout"].get(k) == lib.get(k) for k in
+                        ("heuristic_rank", "algo_id", "workspace_bytes", "k_storage"))
+                               for s in read(subjects))):
+                errors.append(f"{key}: missing NCU comparison or wrong heuristic")
+        if key in plan.get("iket_after", []):
+            path = profile / "iket_stats.json"
+            if not path.exists() or not read(path)["phases"]:
+                errors.append(f"{key}: missing IKET phases")
+    return errors
+
+
+def report_screen(groups):
+    print("\n| Case | Valid / returned / requested | Top-1 µs | Best-8 µs | Best-32 µs | Paired ratio [95% CI] |")
+    print("|---|---:|---:|---:|---:|---|")
+    for group in groups:
+        rows = group["implementations"]
+        lib = next((r for r in rows if "prefix_winners" in r), None)
+        if not lib:
+            print(f"| {group['scenario']['id']} | unavailable | — | — | — | — |")
+            continue
+        valid = sum("median_us" in r for r in lib["screen"])
+        counts = f"{valid} / {lib['returned']} / {lib['requested']}"
+        cells = [group["scenario"]["id"], counts]
+        for n in ("1", "8", "32"):
+            win = lib["prefix_winners"][n]
+            cells.append(f"{win['median_us']:.3f} (#{win['rank']})" if win else "—")
+        pair = next((r["paired_vs_tuned"] for r in rows if r.get("paired_vs_tuned")), None)
+        cells.append(f"{pair['speedup']:.3f} [{pair['ci95'][0]:.3f}, {pair['ci95'][1]:.3f}]" if pair else "—")
+        print("| " + " | ".join(cells) + " |")
+
+
+def report_candidates(groups):
+    for group in groups:
+        rows = group["implementations"]
+        primary = next((r for r in rows if r["kind"] == "研发"), {})
+        comparisons = primary.get("paired_vs_candidates")
+        if not comparisons:
+            continue
+        print(f"\n{group['scenario']['id']} · primary {primary['name']} · paired Graph")
+        print("\n| Candidate | Cold single µs | Paired µs | Candidate / primary latency [95% CI] |")
+        print("|---|---:|---:|---:|")
+        for row in rows:
+            if row["name"] not in comparisons:
+                continue
+            pair = comparisons[row["name"]]
+            ratio = (f"{pair['speedup']:.4f} [{pair['ci95'][0]:.4f}, {pair['ci95'][1]:.4f}]"
+                     if pair else "—")
+            cold, paired = (number(timings(row).get(k, {}).get("median_us"))
+                            for k in ("cold_single", "warm_graph_paired"))
+            print(f"| {row['name']} | {cold} | {paired} | {ratio} |")
+
+
 def report(folder, warm=False):
     policy = read(folder / "plan.json")
     if (folder / "calibration" / "bench_metrics.json").is_file():
@@ -38,6 +121,10 @@ def report(folder, warm=False):
     elapsed = read(folder / "execution.json")["worker_seconds"]
     print(f'{folder.name} · {elapsed:.2f} worker seconds · {len(policy["scenarios"])} scenarios')
     if (folder / "bench_metrics.json").exists():
+        if policy.get("tune_lt"):
+            groups = read(folder / "bench_metrics.json")
+            report_screen(groups)
+            report_candidates(groups)
         print("\n| Case | Selected custom | Valid custom / failed / skipped | Cold single µs | Cold slots µs | Paired graph µs | Original graph µs | MaxAbs custom / library |")
         print("|---|---|---:|---|---|---|---|---|")
         for group in read(folder / "bench_metrics.json"):
@@ -48,7 +135,7 @@ def report(folder, warm=False):
             mode = "warm_graph_paired" if warm else ("cold_slots" if case["M"] <= 128 else "cold_single")
             eligible = [r for r in custom if timings(r).get(mode, {}).get("median_us")
                         and (mode != "cold_slots" or timings(r)[mode].get("reaches_target"))]
-            if policy["kernel"] in ("gemm_v7", "dense"):
+            if policy.get("tune_lt") or policy["kernel"] in ("gemm_v7", "dense"):
                 eligible = [r for r in eligible if r["name"] == policy["kernel"]]
             best = min(eligible, key=lambda r: timings(r)[mode]["median_us"], default=None)
             counts = f'{len(custom)} / {len(group["failed"])} / {len(group["skipped"])}'
@@ -128,11 +215,14 @@ if __name__ == "__main__":
     parser.add_argument("folder", type=Path, nargs="?", default=frozen, help="Archived run (default: frozen NVFP4 acceptance run)")
     parser.add_argument("--check", action="store_true", help="Check the six primary NVFP4 performance gates")
     parser.add_argument("--check-warm", action="store_true", help="Check all 13 warm graphs and the six cold gates")
+    parser.add_argument("--check-tuned", action="store_true", help="Verify tuned run and requested profiles")
     parser.add_argument("--warm", action="store_true", help="Select experimental candidates by measured warm graph latency")
     args = parser.parse_args()
     report(args.folder, args.check_warm or args.warm)
-    if args.check or args.check_warm:
-        errors = acceptance_errors(args.folder)
+    if args.check or args.check_warm or args.check_tuned:
+        errors = tuned_errors(args.folder) if args.check_tuned else []
+        if args.check or args.check_warm:
+            errors.extend(acceptance_errors(args.folder))
         if args.check_warm:
             errors.extend(warm_graph_errors(args.folder))
         print("\n" + ("\n".join(errors) if errors else "All requested timing gates passed."))

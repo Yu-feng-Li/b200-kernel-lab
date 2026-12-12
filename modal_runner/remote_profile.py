@@ -131,7 +131,17 @@ def profile_set(folder, tool, plan):
         inputs, ref = attention_inputs if attention_inputs else prepare(
             op, variant, compact=getattr(build, "compact_inputs", False),
         )
-        launch = build(variant, inputs, folder / "binaries" / tool / str(index))
+        directory = folder / "binaries" / tool / str(index)
+        if label == "cuBLASLt NVFP4" and plan.get("selected_lt"):
+            from baselines.gemm_baselines import cublaslt
+            selected = plan["selected_lt"]
+            inputs = inputs.compact_k(selected["k_storage"])
+            launch = cublaslt(variant, inputs, directory, bits=4, limit=32)
+            launch.select(selected["heuristic_rank"])
+            if any(launch.layout[k] != v for k, v in selected.items()):
+                raise RuntimeError("cuBLASLt heuristic changed since screening")
+        else:
+            launch = build(variant, inputs, directory)
         if op == "gemm":
             inputs.out.fill_(float("nan"))
         metrics = validated_launch(launch, ref, op)

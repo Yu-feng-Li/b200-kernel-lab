@@ -65,13 +65,15 @@ function draw(trace) {
       }}))});
 }
 
-export async function loadTimeline(id,signal) {
+export async function loadTimeline(id,signal,scenario) {
   const host=byId("warp-preview");
   let version=0;
   async function show(row) {
     const seq=++version;
     try {
-      const query=row?"?"+new URLSearchParams({cta:row.cta.join(","),launch:row.launch}):"";
+      const params=new URLSearchParams(row ? {cta:row.cta.join(","),launch:row.launch} : {});
+      if(scenario) params.set("scenario",scenario);
+      const query=params.size ? "?"+params : "";
       const trace=await getJSON("/api/runs/"+encodeURIComponent(id)+"/timeline"+query,signal);
       if(signal.aborted || seq!==version) return;
       if (!row) {

@@ -41,7 +41,12 @@ class DecodePolicyTest(unittest.TestCase):
         self.assertTrue(medium["pipelined_store"])
         long = dense_nvfp4_policy(8192, 8192, 16384)
         self.assertEqual(long["swizzle_size"], 16)
-        self.assertFalse(long["pdl"] or long["pipelined_store"])
+        self.assertTrue(long["pdl"] and long["pipelined_store"])
+        self.assertEqual((long["k_unroll"], long["writeback_n"], long["store_cache"]), (4, 64, "first"))
+        self.assertEqual(long["load_cache_policy"], ("last", None, None, None))
+        for shape in ((4096, 8192, 16384), (8192, 4096, 16384), (8192, 8192, 8192)):
+            other = dense_nvfp4_policy(*shape)
+            self.assertFalse(other["pdl"] or other["pipelined_store"])
         peak = dense_mxfp4_policy(scenarios("gemm", "G5")[0])
         self.assertEqual(peak["swizzle_size"], 8)
         self.assertTrue(peak["dynamic_schedule"])

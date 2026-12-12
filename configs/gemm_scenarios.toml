@@ -29,7 +29,7 @@ output = "bf16"
 id = "G4_dsv41_q_b_proj_wide_n"
 M = 2048
 N = 32768
-K = 1024
+K = 1280
 dtype = "mxfp4"
 accumulator = "fp32"
 output = "bf16"
@@ -43,11 +43,11 @@ dtype = "mxfp4"
 acc_dtype = "fp32"
 out_dtype = "bf16"
 
-# Decode q_a_proj: hidden size 5120 to query LoRA rank 1024.
+# Decode q_a_proj: hidden size 5120 to query LoRA rank 1280.
 [[scenario]]
 id = "G6_dsv41_q_a_proj_splitk"
 M = 16
-N = 1024
+N = 1280
 K = 5120
 dtype = "mxfp4"
 acc_dtype = "fp32"

@@ -109,6 +109,22 @@ class DashboardArtifactsTest(unittest.TestCase):
         with self.assertRaises(HTTPException):
             server.timeline(self.run_id, "2,0,0")
 
+    def test_nested_iket_without_ncu(self):
+        from fastapi import HTTPException
+        key = self.case["id"]
+        profile = self.folder / "profiles" / key
+        profile.mkdir(parents=True)
+        compact = {"cta": [0, 0, 0], "launch": 0, "spans": []}
+        (profile / "iket_stats.json").write_text('{"source":"iket.pftrace"}')
+        (profile / "iket_preview.json").write_text(json.dumps(compact))
+        self.assertEqual(server.runs()[0]["case_views"][key], ["iket"])
+        detail = server.run(self.run_id, key)
+        self.assertEqual(detail["iket_stats"]["source"], "iket.pftrace")
+        self.assertIn(f"profiles/{key}/iket_preview.json", detail["files"])
+        self.assertEqual(server.timeline(self.run_id, scenario=key), compact)
+        with self.assertRaises(HTTPException):
+            server.timeline(self.run_id, scenario="../other")
+
     def test_summary_only_profile_and_compact_trace(self):
         from fastapi import HTTPException
         profile = self.folder / "profiles" / self.case["id"]

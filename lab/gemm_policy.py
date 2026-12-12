@@ -16,13 +16,13 @@ def expert_tile_ends(rows, cols, *, tile_m, tile_n):
 
 def initial_gemm_policy(case):
     m, n, k = case["M"], case["N"], case["K"]
-    if (m, n, k) == (16, 1024, 5120):
+    if (m, n, k) == (16, 1280, 5120):
         return dict(tile=(128, 64), cluster=(1, 1), splits=8)
     if m < 1024:
         return dict(tile=(128, 128), cluster=(1, 1))
     if (m, n, k) == (8192, 8192, 16384):
         return dict(tile=(256, 256), cluster=(2, 1), swizzle_size=4, raster_along_m=False)
-    if (m, n, k) == (2048, 32768, 1024) and case["dtype"] == "mxfp4":
+    if (m, n, k) == (2048, 32768, 1280) and case["dtype"] == "mxfp4":
         return dict(tile=(256, 256), cluster=(2, 2))
     return dict(
         tile=(256, 192), cluster=(2, 2) if n == 4608 else (2, 1), early_acc_release=True,
@@ -45,6 +45,12 @@ def dense_nvfp4_policy(m, n, k, dtype="nvfp4"):
     if n % 32 or k % 32:
         raise ValueError("Packed TMA operands require N and K divisible by 32")
 
+    # Q expansion: exactly five K tiles. Narrow TMA stores without overlap
+    # beat the deeper gate/up epilogue on this wide output.
+    if (m, n, k) == (2048, 32768, 1280):
+        return dict(tile=(256, 256), cluster=(2, 1), pdl=True, k_unroll=5,
+                    raster_along_m=False, writeback_n=32, store_cache="first")
+
     if m > 128:
         # Wide output tiles amortize scheduling for compute-heavy matrices.
         # Short reductions use a static 2-CTA grid. Mid-length reductions overlap
@@ -57,7 +63,13 @@ def dense_nvfp4_policy(m, n, k, dtype="nvfp4"):
                         pdl=True, k_unroll=4, writeback_n=64, pipelined_store=True,
                         store_cache="first", raster_along_m=False, swizzle_size=1,
                         load_cache_policy=(None,) * 4)
-        # Peak GEMM: traverse N in groups of 16 and retain A in cache.
+        # G5: overlap 64-column TMA stores while retaining five operand stages.
+        if (m, n, k) == (8192, 8192, 16384):
+            return dict(tile=(256, 256), cluster=(2, 1), dynamic_schedule=True,
+                        pdl=True, k_unroll=4, writeback_n=64, pipelined_store=True,
+                        store_cache="first", raster_along_m=False, swizzle_size=16,
+                        load_cache_policy=("last", None, None, None))
+        # Other long reductions keep the original epilogue.
         return dict(tile=(256, 256), cluster=(2, 1), dynamic_schedule=True,
                     pdl=False, k_unroll=1, writeback_n=0, pipelined_store=False,
                     store_cache=None, raster_along_m=False, swizzle_size=16,

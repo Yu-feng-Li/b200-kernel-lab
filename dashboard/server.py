@@ -74,6 +74,19 @@ def runs():
         **dict.fromkeys(("G1", "G2", "G3", "G4", "G5", "G6", "D1", "D8", "D32", "D64",
                          "H4", "H48", "H96"), "20261202T235033Z_gemm_gemm_v7_38d83f67"),
     }
+    # Prefer the tuned runs when present. The public archive also works offline.
+    for batch, scenes in (
+        ("20261212T022032Z_gemm_dense_99d1e4fa", ("G1", "G2", "G3", "G4", "G6")),
+        ("20261212T025437Z_gemm_g5_compare_24d1587e", ("G5",)),
+    ):
+        root = ARTIFACTS / batch
+        try:
+            if (root / "bench_metrics.json").is_file() and (root / "plan.json").is_file() and (
+                read_json(root / "status.json").get("state") == "passed"
+            ):
+                accepted.update(dict.fromkeys(scenes, batch))
+        except (OSError, ValueError):
+            continue
     data = []
     for path in sorted(ARTIFACTS.glob("*"), reverse=True):
         if RUN_ID.fullmatch(path.name) and (path / "plan.json").is_file():
@@ -86,12 +99,13 @@ def runs():
                 op, command, kernel = (plan[key] for key in ("op", "command", "kernel"))
                 scenario_ids = [case["id"] for case in cases]
                 case_views = {key: list(views) for key in scenario_ids}
-                for metric in (path / "profiles").glob("*/ncu_*.json"):
-                    if metric.name not in ("ncu_metrics.json", "ncu_summary.json"):
-                        continue
+                for metric in (path / "profiles").glob("*/*"):
                     key = metric.parent.name
-                    if key in case_views and metric.resolve().is_relative_to(path.resolve()) and "ncu" not in case_views[key]:
-                        case_views[key].append("ncu")
+                    if key not in case_views or not metric.is_file() or not metric.resolve().is_relative_to(path.resolve()):
+                        continue
+                    for view in ("ncu", "iket"):
+                        if metric.name in VIEW_FILES[view] and view not in case_views[key]:
+                            case_views[key].append(view)
                 views = sorted(set(views).union(*case_views.values()))
                 state = "archived" if views or (path / "environment.json").is_file() else "running"
                 if status.is_file():
@@ -128,11 +142,12 @@ def run(run_id: str, scenario: str | None = None):
     profile = path / "profiles" / scenario if case else path
     if not profile.resolve().is_relative_to(path.resolve()):
         raise HTTPException(404, "场景不存在")
-    nested = profile != path and any((profile / name).is_file() for name in ("ncu_metrics.json", "ncu_summary.json"))
+    nested = profile != path and profile.is_dir()
     result["scenario"] = scenario
     unreadable = []
     for name in (*SUMMARIES, "status"):
-        source = profile if nested and name in ("ncu_metrics", "ncu_summary", "kernel_layout") else path
+        use_profile = nested and name in ("ncu_metrics", "ncu_summary", "kernel_layout", "iket_stats")
+        source = profile if use_profile and (profile / (name + ".json")).is_file() else path
         file = source / (name + ".json")
         try:
             result[name] = read_json(file) if file.is_file() and file.resolve().is_relative_to(path.resolve()) else None
@@ -159,8 +174,15 @@ def run(run_id: str, scenario: str | None = None):
 
 
 @app.get("/api/runs/{run_id}/timeline")
-def timeline(run_id: str, cta: str | None = None, launch: int = 0):
+def timeline(run_id: str, cta: str | None = None, launch: int = 0, scenario: str | None = None):
     folder = directory(run_id)
+    if scenario is not None:
+        nested = folder / "profiles" / scenario
+        if (not re.fullmatch(r"[A-Za-z0-9_-]+", scenario)
+                or not nested.resolve().is_relative_to(folder.resolve())
+                or not any(c["id"] == scenario for c in read_json(folder / "plan.json")["scenarios"])):
+            raise HTTPException(404, "场景不存在")
+        folder = nested
     path = folder / "iket.trace.json"
     compact = folder / "iket_preview.json"
     if not path.exists() and compact.is_file() and compact.resolve().is_relative_to(folder.resolve()):

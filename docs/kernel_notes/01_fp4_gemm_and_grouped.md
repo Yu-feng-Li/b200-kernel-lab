@@ -1,5 +1,68 @@
 # FP4 Dense GEMM 与 Grouped GEMM 设计笔记
 
+## Modal B200 频率控制验证
+
+2026-12-12，批次 `20261212T030404Z_b200_clock_7V9g10zS`。单张 B200，容器 UID 0，先用 4096 × 4096 × 4096 的 BF16 torch.mm 校验输出，再做独立权限探测。此测试没有修改设备频率。
+
+| 操作 | 观测结果 |
+|---|---|
+| `nvidia-smi -i 0 -lgc 1500,1500` | 返回码 4，当前用户没有修改 GPU 时钟的权限 |
+| `ncu --clock-control base` | 返回码 9，驱动报错 `Failed to lock GPU clock frequencies!` |
+| 查询 SM 时钟 | 尝试前后各 6 次采样均为 1965 MHz，目标 1500 MHz 未生效 |
+
+结论仅适用于该次 worker。G5 的 5 批 NVFP4 冷态采样前均为 1965 MHz，采样后为 1500–1620 MHz。没有持续采集时钟限制原因，无法据此判定功耗或温度限制。NCU Tensor Active 反映活跃周期，不能用来替代实际 TFLOPS 与标称峰值之比。历史 76.2% 来自 MXFP4，见下方 G5 历史记录。
+
+## G5 · NVFP4 大矩阵写回优化
+
+逻辑和物理形状均为 8192 × 8192 × 16384。保留 256×256×256 tile、2×1 cluster、CLC、N-major swizzle 16 和 A 的 L2 保留提示。新版采用 64 列流水写回、输出 evict-first、K 循环展开 4 次和 PDL。AB 缓冲仍为 5 级，输出缓冲从 4 级变为 2 级。仅这一组 NVFP4 形状启用新策略。
+
+### 同批消融
+
+| 配置 | 配对热 Graph 中位数（µs） |
+|---|---:|
+| 原版 | 427.904 |
+| 64 列写回 + evict-first | 429.216 |
+| 上一行 + 流水写回 | 419.712 |
+| 流水写回 + PDL | 418.848 |
+| 流水写回 + K 展开 4 次 | 419.328 |
+| 流水写回 + PDL + K 展开 4 次 | 418.800 |
+
+主要收益来自流水写回。写回 warp 提交 TMA store 后等待可复用的缓冲区，其他 warp 可准备下一子块。最后两项调优的增益很小，单凭筛选中位数无法证明组合优于仅加 PDL。
+
+### 验证和边界
+
+两次独立复测都在同一 worker 内比较新旧实现与重新选优的 cuBLASLt，先校验再计时。原版/新版配对中位数比的按轮配对 Bootstrap 95% 区间分别为 [1.0182, 1.0208]、[1.0100, 1.0215]，库/新版为 [1.029, 1.033]、[1.014, 1.029]。冷缓存单次新版为 350.208 和 353.440 µs，原版为 354.304 和 358.688 µs。历史峰值与本次运行的温度、频率和预热负载可能不同，跨批次绝对吞吐不能衡量改动收益。
+
+首轮原版与复测 1 新版的 NCU Tensor Active 分别为 93.79% 和 95.95%，每线程寄存器从 41 增至 77，均未观察到寄存器溢出读写。IKET 的 writeback 区间中位数从 1,600 增至 3,008 ns，wait_acc_ready 占累计轨道时间从 75.3% 降至 69.0%。不同 warp 的时间可重叠，不能把区间缩短或占比变化直接折算为整体收益。性能结论采用同批 CUDA Event 结果。
+
+| 实验 | artifacts 运行 ID |
+|---|---|
+| 调度、缓存、写回和 K tile 初筛，含原版 NCU / IKET | `20261212T024959Z_gemm_g5_sweep_affc3166` |
+| 流水写回参数筛选 | `20261212T025145Z_gemm_g5_pipe_e7e5b4e2` |
+| 101 轮消融 | `20261212T025312Z_gemm_g5_finalists_5bdec80a` |
+| 复测 1，含新版 NCU / IKET | `20261212T025437Z_gemm_g5_compare_24d1587e` |
+| 复测 2 | `20261212T025551Z_gemm_g5_compare_68d3ccb6` |
+
+每批的 `kernel.py` 保留当次对照配置，`source/` 保存内核及基线。复测的入口调用当前 Dense 策略，同时用固定参数编译原版。[G5 对照入口](../../modal_runner/suites/g5_compare.py) 与上述复测使用的入口相同。按 README 的 G5 命令可同时测量原版、新版和库。
+
+## NVFP4 投影复测（Q rank 1280）
+
+[五个场景的配对结果](../../README.md)使用同批次选优后的 cuBLASLt。G4 的 K=1280 正好覆盖 5 个 K256 tile。原策略复用 G3 的 CLC 和 64 列重叠写回。保持 K 展开 5 次、静态调度和 64 列写回不变，仅关闭写回重叠，配对中位数由 54.608 降至 49.046 µs。再改为 32 列，降至 48.490 µs。这是选型批次的结果。
+
+独立复测中，G4 的 NCU 单次耗时由首批的 50.592 降至 43.584 µs，L2 命中率从 52.2% 升至 72.5%。IKET 写回占已记录轨道累计时间从 71.7% 降至 55.1%。这些跨批次变化包含多项策略调整，无法单独归因。轨道可以重叠，占比不能当成端到端延迟占比。
+
+G3 的配对热 Graph 略慢。双方均启动 576 个 CTA，NCU 的 long scoreboard 停顿占比分别为 71.8% 和 71.2%，单凭这项计数器无法解释差距。G6 只启动 10 个 CTA，IKET 中等待累加结果占 79.5%，但配对热 Graph 仍领先。
+
+| 批次 | artifacts 下的运行 ID | 采集 |
+|---|---|---|
+| 初测 | `20261212T021247Z_gemm_dense_94f75b27` | 五场景，三组 NCU、两组 IKET |
+| G4 选型 | `20261212T021855Z_gemm_g4_search_1f9c71a6` | 原实现、12 个变体及库 |
+| 独立复测 | `20261212T022032Z_gemm_dense_99d1e4fa` | 五组 NCU，G3/G4/G6 IKET |
+
+运行目录中的 `bench.json` 保存原始样本，`kernel.py` 和 `source/` 保存入口与依赖。各场景的 `profiles/` 子目录保留原始报告及解析结果。NCU 和 IKET 使用独立进程，均不计入热 Graph 耗时。
+
+> 以下为历史实验。G4 / G6 使用旧 rank 1024，cuBLASLt 采用首选算法。
+
 相关实现：Dense FP4 统一入口 [kernels/gemm/dense.py](../../kernels/gemm/dense.py)（策略 [lab/gemm_policy.py](../../lab/gemm_policy.py)，编译绑定 [compile.py](../../kernels/gemm/compile.py)，内核引擎 [_blackwell.py](../../kernels/gemm/_blackwell.py) + [planning.py](../../kernels/gemm/planning.py) + [epilogue.py](../../kernels/gemm/epilogue.py)）；8 专家 Grouped GEMM 入口 [grouped.py](../../kernels/gemm/grouped.py) / [integration/grouped.py](../../integration/grouped.py)。
 
 输入采用 E2M1 与块缩放（NVFP4 为 E4M3/16，MXFP4 为 E8M0/32），FP32 累加、BF16 写回。数据沿 K 保持紧凑存储，非整除尾块由 TMA 硬件越界自动补零。

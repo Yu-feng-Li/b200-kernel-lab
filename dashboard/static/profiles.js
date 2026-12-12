@@ -106,9 +106,12 @@ export function renderIket(run, signal) {
   const stats = run.iket_stats;
   const rows = stats?.phases || [];
   const overlaps = Object.entries(stats?.mma_issue_softmax_overlap || {});
-  const trace = run.files.includes("iket.trace.json") || run.files.includes("iket_preview.json");
-  const full = run.files.includes("iket.pftrace");
-  const headerActions = `<div class="top-actions">${full ? '<button id="perfetto-open" type="button" class="button primary">打开 Perfetto</button>' : ""}${download(run, "iket.pftrace", "下载")}</div>`;
+  const prefix = run.scenario && run.files.some(f => f.startsWith(`profiles/${run.scenario}/iket`))
+    ? `profiles/${run.scenario}/` : "";
+  const trace = ["iket.trace.json", "iket_preview.json"].some(f => run.files.includes(prefix + f));
+  const file = prefix + "iket.pftrace";
+  const full = run.files.includes(file);
+  const headerActions = `<div class="top-actions">${full ? '<button id="perfetto-open" type="button" class="button primary">打开 Perfetto</button>' : ""}${download(run, file, "下载")}</div>`;
   panel.innerHTML = `${rows.length ? `<div class="kpis">
     ${kpi("同步等待占比", number(stats.wait_share_pct, 2), "%", "wait_* / 已观测轨道")}
     ${kpi("轨道覆盖时间", number(us(stats.observed_track_ns), 2), "µs", "各轨道区间并集之和")}
@@ -131,11 +134,11 @@ export function renderIket(run, signal) {
       rows.map((row) => [cell(phaseLabels[row.name] || row.name, phaseLabels[row.name] ? row.name : "", "name"), number(row.count, 0),
         number(us(row.median_ns), 3), number(us(row.p95_ns), 3), number(us(row.max_ns), 3),
         number(us(row.sum_ns), 2), pct(row.share_pct, 2)]), { numeric: [1, 2, 3, 4, 5, 6] }))}` : ""}`;
-  if (trace) loadTimeline(run.plan.id, signal);
-  if (full) byId("perfetto-open").onclick = () => openPerfetto(run, signal);
+  if (trace) loadTimeline(run.plan.id, signal, prefix ? run.scenario : null);
+  if (full) byId("perfetto-open").onclick = () => openPerfetto(run, signal, file);
 }
 
-function openPerfetto(run, signal) {
+function openPerfetto(run, signal, file) {
   const origin = "https://ui.perfetto.dev";
   const host = byId("perfetto-host");
   const button = byId("perfetto-open");
@@ -155,7 +158,7 @@ function openPerfetto(run, signal) {
     signal.removeEventListener("abort", cleanup);
   };
   const sendTrace = async () => {
-    const response = await fetch(fileUrl(run.plan.id, "iket.pftrace"), { signal });
+    const response = await fetch(fileUrl(run.plan.id, file), { signal });
     if (!response.ok) throw new Error("本地轨迹读取失败");
     const title = `B200 · ${run.plan.kernel}`;
     if (response.body) {
