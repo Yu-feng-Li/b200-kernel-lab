@@ -27,3 +27,7 @@ python run.py ui
 ```
 
 公开仓库附带历史批次摘要。截图中的最新复测可按[指南](docs/guide.md)在 Modal B200 上重跑。
+
+## 许可证
+
+本项目采用 [BSD-3-Clause](LICENSE) 许可证。基于 NVIDIA CUTLASS 示例的代码保留原版权与许可声明，详见 [GEMM 内核来源](kernels/gemm/SOURCE.md)。
